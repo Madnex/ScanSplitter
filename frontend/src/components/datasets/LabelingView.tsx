@@ -39,7 +39,7 @@ export function LabelingView({ queue, index, setIndex, onExit }: {
   const [dirty, setDirty] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [pickKind, setPickKind] = useState(false);
-  const [visible, setVisible] = useState<Record<string, boolean>>({ v7: true, v5: true, vlm: true, project: false, consensus: false });
+  const [visible, setVisible] = useState<Record<string, boolean>>({ claude: true, v7: false, v5: false, vlm: false, project: false, consensus: false });
   const [error, setError] = useState<string | null>(null);
   const [edgeUrl, setEdgeUrl] = useState<string | null>(null);
   const [doneCount, setDoneCount] = useState(0);
@@ -47,13 +47,19 @@ export function LabelingView({ queue, index, setIndex, onExit }: {
   const tagInput = useRef<HTMLInputElement>(null);
   const { toast, showToast, clearToast } = useToast();
 
-  // Load the item and seed the editor: saved boxes first, then the consensus, then v7.
+  // Load the item and seed the editor: gold boxes first, then Claude's pre-label,
+  // then saved (silver) boxes, the consensus, and finally v7.
   useEffect(() => {
     let cancelled = false;
     if (!itemId) return;
     datasetsApi.item(itemId).then((loaded) => {
       if (cancelled) return;
-      const seed = loaded.gt_rects.length ? loaded.gt_rects : loaded.consensus.length ? loaded.consensus : (loaded.prelabels.v7?.rects ?? []);
+      const claude = loaded.prelabels.claude?.rects;
+      const seed = loaded.label_status === "gold" && loaded.gt_rects.length ? loaded.gt_rects
+        : claude ? claude
+        : loaded.gt_rects.length ? loaded.gt_rects
+        : loaded.consensus.length ? loaded.consensus
+        : (loaded.prelabels.v7?.rects ?? []);
       setItem(loaded);
       setBoxes(seed.map(toBox));
       setNegatives(loaded.negatives);

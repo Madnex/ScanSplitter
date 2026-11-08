@@ -19,6 +19,7 @@ export const TIER_STYLE: Record<Tier | "mixed", string> = {
 };
 
 export const DETECTOR_COLORS: Record<string, string> = {
+  claude: "#f97316",
   v7: "#8b5cf6",
   v5: "#ef4444",
   vlm: "#06b6d4",
