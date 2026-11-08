@@ -12,7 +12,8 @@ import { visibleRange } from "./virtual";
 const PAGE = 120;
 const TILE_MIN = 176;
 const TILE_GAP = 12;
-const CAPTION = 62;
+const CAPTION = 76;
+const PADDING = 24; // scroller p-3 on both sides
 
 const SORTS: Record<string, string> = {
   disagreement: "Disagreement (high first)",
@@ -72,8 +73,9 @@ export function Browser({ filters, setFilters, sort, setSort, onLabel }: {
     return () => { observer.disconnect(); element.removeEventListener("scroll", measure); };
   }, []);
 
-  const columns = Math.max(1, Math.floor((viewport.width + TILE_GAP) / (TILE_MIN + TILE_GAP)));
-  const tileWidth = (viewport.width - TILE_GAP * (columns - 1)) / columns;
+  const innerWidth = Math.max(TILE_MIN, viewport.width - PADDING);
+  const columns = Math.max(1, Math.floor((innerWidth + TILE_GAP) / (TILE_MIN + TILE_GAP)));
+  const tileWidth = (innerWidth - TILE_GAP * (columns - 1)) / columns;
   const rowHeight = Math.round(tileWidth * 0.78) + CAPTION + TILE_GAP;
   const rows = total ? Math.ceil(total / columns) : 0;
   const range = visibleRange(viewport.top, viewport.height, rowHeight, rows, 2);
@@ -227,8 +229,8 @@ function Tile({ item, selected, onToggle, onOpen }: { item: ItemSummary; selecte
         className={cn("absolute left-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded border bg-background/90 shadow-sm", selected ? "border-primary bg-primary text-primary-foreground" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100")}>
         {selected && <Check className="h-3.5 w-3.5" />}
       </button>
-      <div className="space-y-1 px-2 py-1.5 text-xs" style={{ height: CAPTION }}>
-        <div className="flex items-center gap-1"><StatusBadge status={item.label_status} /><TierBadge tier={item.tier} /><PrivacyBadge privacy={item.privacy} /></div>
+      <div className="space-y-1 overflow-hidden px-2 py-1.5 text-xs" style={{ height: CAPTION }}>
+        <div className="flex flex-wrap items-center gap-1"><StatusBadge status={item.label_status} /><TierBadge tier={item.tier} /><PrivacyBadge privacy={item.privacy} /></div>
         <div className="truncate text-muted-foreground" title={`${item.group || "no group"} · ${item.source}`}>{item.group || "no group"} · {item.n_rects} box{item.n_rects === 1 ? "" : "es"}{item.n_negatives ? ` · ${item.n_negatives} neg` : ""}</div>
       </div>
     </div>

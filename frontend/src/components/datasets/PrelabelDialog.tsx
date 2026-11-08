@@ -6,12 +6,13 @@ import { useJobRunner } from "./lib";
 import { JobStatus, Notice } from "./shared";
 
 /** Choose detectors, show the VLM count/cost/privacy plan, then run the pre-label job. */
-export function PrelabelDialog({ target, count, onClose, onDone }: {
+export function PrelabelDialog({ target, count: initialCount, onClose, onDone }: {
   target: Pick<PrelabelBody, "ids" | "filters">;
   count: number;
   onClose: () => void;
   onDone: () => void;
 }) {
+  const [count] = useState(initialCount); // frozen: the job changes the underlying counts
   const [v7, setV7] = useState(true);
   const [v5, setV5] = useState(true);
   const [vlm, setVlm] = useState(false);

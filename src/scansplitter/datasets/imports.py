@@ -164,7 +164,9 @@ def import_benchmark(catalog: Catalog, manifest_file: Path | None = None,
                      progress: Progress = _noop, cancelled: Cancelled = _never) -> dict[str, Any]:
     """Import the private benchmark as gold/private. Prefers ``manifest-v2.json`` (group,
     tier, negatives) and falls back to ``manifest-inner.json`` (group = project, tier dev)."""
-    from benchmarks.hillclimb import paths as hc_paths  # lazy: dev-only package
+    from .export import _harness  # lazy: dev-only benchmarks package
+
+    hc_paths = _harness()[1]
 
     if manifest_file is None:
         manifest_file = hc_paths.manifest_path()

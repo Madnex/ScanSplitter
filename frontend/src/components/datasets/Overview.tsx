@@ -110,7 +110,7 @@ export function Overview({ onOpenBrowser }: { onOpenBrowser: (filters: Record<st
               <div className="mb-1 flex items-center gap-2 text-sm font-medium text-amber-800 dark:text-amber-300">
                 <AlertTriangle className="h-4 w-4" /> {data.gaps.length} gaps against program section 3
               </div>
-              <ul className="grid gap-x-6 gap-y-0.5 text-xs text-amber-900/80 dark:text-amber-200/80 sm:grid-cols-2">
+              <ul className="grid gap-x-6 gap-y-0.5 text-xs text-amber-900/80 dark:text-amber-100 sm:grid-cols-2">
                 {data.gaps.slice(0, 14).map((gap) => <li key={gap}>{gap}</li>)}
               </ul>
               {data.gaps.length > 14 && <p className="mt-1 text-xs text-muted-foreground">+ {data.gaps.length - 14} more</p>}
