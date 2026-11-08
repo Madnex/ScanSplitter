@@ -139,6 +139,10 @@ def main():
         help="Album Splitter layout: auto, one physical page, or split spread",
     )
 
+    from .datasets import cli as datasets_cli
+
+    datasets_cli.add_parser(subparsers)
+
     args = parser.parse_args()
 
     if args.command == "api" or args.command is None:
@@ -189,6 +193,9 @@ def main():
 
     elif args.command == "process":
         process_files_cli(args)
+
+    elif args.command == "datasets":
+        raise SystemExit(datasets_cli.run(args))
 
 
 def process_files_cli(args):

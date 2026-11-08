@@ -1,0 +1,202 @@
+"""Pre-label jobs: v7/v5/VLM proposals, disagreement score, consensus seed, silver rule.
+
+Silver is set automatically only when at least two detectors ran, they found the same
+number (>= 1) of photos, and every matched pair of boxes has IoU >= 0.90 for every pair of
+detectors. Gold always needs a human. Private items never reach the VLM (an external
+API) unless the run explicitly opts in; a VLM run also needs a count confirmation.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from collections.abc import Callable
+from datetime import datetime, timezone
+from itertools import combinations
+from typing import Any
+
+from PIL import Image
+
+from ..benchmark_metrics import best_pairs
+from ..llm_detector import is_openrouter_configured, openrouter_model
+from .catalog import Catalog, CatalogError
+
+SILVER_IOU = 0.90
+SEED_IOU = 0.50
+AGREEMENT_DETECTORS = ("v7", "v5", "vlm")  # "project" boxes are not a detector
+DETECTOR_MODES = {"v7": "scansplitterv7", "v5": "scansplitterv5", "vlm": "openrouter"}
+DEFAULT_VLM_COST_USD = 0.003  # rough per-image estimate; override with the env variable
+Progress = Callable[[int, str], None]
+
+
+class PrivacyError(CatalogError):
+    """A private item would be sent to an external API without an explicit opt-in."""
+
+
+def _rr(rect: list[float]):
+    return ((rect[0], rect[1]), (rect[2], rect[3]), rect[4])
+
+
+def _pair_stats(a: list[list[float]], b: list[list[float]]) -> tuple[float, list[float]]:
+    """(pair disagreement in [0,1], IoUs of the matched pairs)."""
+    count_term = abs(len(a) - len(b)) / max(len(a), len(b), 1)
+    pairs = best_pairs([_rr(r) for r in a], [_rr(r) for r in b])
+    ious = [p[2] for p in pairs]
+    if ious:
+        mean_iou = sum(ious) / len(ious)
+    else:
+        mean_iou = 1.0 if not a and not b else 0.0
+    return min(1.0, count_term + (1.0 - mean_iou)), ious
+
+
+def compute_agreement(rects_by_detector: dict[str, list[list[float]]]) -> dict[str, Any]:
+    """Disagreement score, consensus seed and the silver decision for one item."""
+    names = [n for n in AGREEMENT_DETECTORS if n in rects_by_detector]
+    primary = names[0] if names else None
+    if len(names) < 2:
+        seed = rects_by_detector[primary] if primary else []
+        return {"disagreement": None, "consensus": seed, "silver": False}
+    scores, all_ious = [], []
+    for first, second in combinations(names, 2):
+        score, ious = _pair_stats(rects_by_detector[first], rects_by_detector[second])
+        scores.append(score)
+        all_ious.append((rects_by_detector[first], rects_by_detector[second], ious))
+    counts = {len(rects_by_detector[n]) for n in names}
+    silver = (
+        len(counts) == 1 and counts.pop() >= 1
+        and all(i and min(i) >= SILVER_IOU for _, _, i in all_ious)
+    )
+    # Consensus seed: the primary detector's boxes that at least one other detector
+    # supports (IoU >= 0.5); the whole primary set when nothing is supported.
+    base = rects_by_detector[primary]
+    supported = set()
+    for other in names[1:]:
+        for i, _j, iou in best_pairs([_rr(r) for r in base],
+                                     [_rr(r) for r in rects_by_detector[other]]):
+            if iou >= SEED_IOU:
+                supported.add(i)
+    seed = [base[i] for i in sorted(supported)] or list(base)
+    return {"disagreement": round(sum(scores) / len(scores), 4), "consensus": seed,
+            "silver": silver}
+
+
+# --- detector execution ---------------------------------------------------------
+
+
+def _default_detect(name: str, image: Image.Image) -> list[Any]:
+    from ..detection import detect_regions
+
+    return detect_regions(image, DETECTOR_MODES[name], 0.02, 0.8)
+
+
+# Replaceable in tests so no models or network are touched.
+DETECT_FUNCTIONS: dict[str, Callable[[str, Image.Image], list[Any]]] = {"default": _default_detect}
+
+
+def region_to_rect(region: Any) -> list[float]:
+    return [round(float(region.center[0]), 2), round(float(region.center[1]), 2),
+            round(float(region.size[0]), 2), round(float(region.size[1]), 2),
+            round(float(region.angle), 2)]
+
+
+def vlm_cost_per_image() -> float:
+    try:
+        return float(os.environ.get("SCANSPLITTER_VLM_COST_PER_IMAGE", DEFAULT_VLM_COST_USD))
+    except ValueError:
+        return DEFAULT_VLM_COST_USD
+
+
+def vlm_plan(catalog: Catalog, ids: list[str], opt_in_private: bool) -> dict[str, Any]:
+    """Count and cost preview shown to the user before any VLM run."""
+    eligible = blocked = 0
+    for item_id in ids:
+        item = catalog.get_item(item_id)
+        if item["privacy"] == "private" and not opt_in_private:
+            blocked += 1
+        elif "vlm" not in item["prelabels"]:
+            eligible += 1
+    return {
+        "model": openrouter_model(), "configured": is_openrouter_configured(),
+        "eligible": eligible, "blocked_private": blocked,
+        "cost_per_image_usd": vlm_cost_per_image(),
+        "estimated_cost_usd": round(eligible * vlm_cost_per_image(), 4),
+        "opt_in_private": opt_in_private,
+        "note": "Estimate only; images already in the OpenRouter cache cost nothing.",
+    }
+
+
+def prelabel_item(
+    catalog: Catalog, item_id: str, detectors: list[str], opt_in_private: bool = False,
+) -> dict[str, Any]:
+    """Run detectors on one item and persist the proposals and derived fields."""
+    unknown = [d for d in detectors if d not in DETECTOR_MODES]
+    if unknown:
+        raise CatalogError(f"unknown detectors {unknown}; expected {sorted(DETECTOR_MODES)}")
+    item = catalog.get_item(item_id)
+    if "vlm" in detectors and item["privacy"] == "private" and not opt_in_private:
+        raise PrivacyError(
+            f"item {item_id[:8]} is private; VLM pre-labeling needs the per-run private opt-in"
+        )
+    Image.MAX_IMAGE_PIXELS = 300_000_000
+    detect = DETECT_FUNCTIONS["default"]
+    with Image.open(catalog.item_path(item)) as handle:
+        image = handle.convert("RGB")
+    fresh: dict[str, Any] = {}
+    for name in detectors:
+        start = time.perf_counter()
+        regions = detect(name, image)
+        fresh[name] = {
+            "rects": [region_to_rect(r) for r in regions],
+            "runtime": round(time.perf_counter() - start, 3),
+            "model": openrouter_model() if name == "vlm" else DETECTOR_MODES[name],
+            "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+    merged = {**item["prelabels"], **fresh}
+    agreement = compute_agreement({
+        n: merged[n]["rects"] for n in AGREEMENT_DETECTORS if n in merged})
+    silver_rects = None
+    if agreement["silver"]:
+        silver_rects = merged[[n for n in AGREEMENT_DETECTORS if n in merged][0]]["rects"]
+    return catalog.apply_prelabels(
+        item_id, fresh, agreement["disagreement"], agreement["consensus"], silver_rects,
+        clear_silver=not agreement["silver"],
+    )
+
+
+def run_prelabel(
+    catalog: Catalog, ids: list[str], detectors: list[str], opt_in_private: bool,
+    confirm_vlm_count: int | None, progress: Progress, cancelled: Callable[[], bool],
+) -> dict[str, Any]:
+    """Job worker body. Validates the VLM confirmation before touching anything."""
+    use_vlm = "vlm" in detectors
+    if use_vlm:
+        plan = vlm_plan(catalog, ids, opt_in_private)
+        if not plan["configured"]:
+            raise CatalogError("OPENROUTER_API_KEY is not configured")
+        if confirm_vlm_count != plan["eligible"]:
+            raise CatalogError(
+                f"VLM run not confirmed: {plan['eligible']} images "
+                f"(~${plan['estimated_cost_usd']}) need confirm_vlm_count={plan['eligible']}"
+            )
+    done, failed, skipped_private, silver = 0, [], 0, 0
+    for index, item_id in enumerate(ids):
+        if cancelled():
+            break
+        progress(int(100 * index / max(1, len(ids))), f"{index + 1}/{len(ids)}")
+        names = list(detectors)
+        item = catalog.get_item(item_id)
+        if use_vlm and item["privacy"] == "private" and not opt_in_private:
+            names.remove("vlm")
+            skipped_private += 1
+        if use_vlm and "vlm" in names and "vlm" in item["prelabels"]:
+            names.remove("vlm")  # already paid for; the plan did not count it either
+        if not names:
+            continue
+        try:
+            updated = prelabel_item(catalog, item_id, names, opt_in_private)
+            done += 1
+            silver += updated["label_status"] == "silver"
+        except Exception as error:  # one broken scan must not abort the batch
+            failed.append({"id": item_id, "error": str(error)[:300]})
+    return {"processed": done, "failed": failed, "vlm_skipped_private": skipped_private,
+            "silver": silver, "total": len(ids)}

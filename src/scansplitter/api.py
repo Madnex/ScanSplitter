@@ -24,6 +24,7 @@ import scansplitter
 
 from . import benchmarking, credentials
 from .album_detector import AlbumLayout, detect_album_pages
+from .api_datasets import router as datasets_router
 from .delivery import DELIVERY_REQUIRED_FIELDS
 from .detector import (
     DetectedRegion,
@@ -104,6 +105,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="ScanSplitter API", version=scansplitter.__version__, lifespan=lifespan)
+
+app.include_router(datasets_router)
 
 # CORS for development
 app.add_middleware(
@@ -579,6 +582,19 @@ def benchmark_detections(case_id: str):
 def benchmark_page():
     """Serve the benchmark SPA entry point only when explicitly enabled."""
     _require_benchmark()
+    index = STATIC_DIR / "index.html"
+    if not index.is_file():
+        raise HTTPException(status_code=404, detail="Frontend build is unavailable")
+    return FileResponse(index)
+
+
+@app.get("/datasets", include_in_schema=False)
+def datasets_page():
+    """Serve the dataset-management SPA entry point only when explicitly enabled."""
+    from . import datasets
+
+    if not datasets.is_enabled() or not _local_features_enabled():
+        raise HTTPException(status_code=404, detail="Dataset management is disabled")
     index = STATIC_DIR / "index.html"
     if not index.is_file():
         raise HTTPException(status_code=404, detail="Frontend build is unavailable")
