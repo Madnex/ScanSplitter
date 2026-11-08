@@ -16,7 +16,7 @@ import numpy as np
 
 from . import export, gate, guard, integrity, ledger, paths, sealed, stats
 from . import manifest as mf
-from .evaluator import Candidate, cache_roots, evaluate_tier, serial_runtimes, strip_private
+from .evaluator import Candidate, evaluate_tier, serial_runtimes, strip_private
 
 
 def _candidate_args(parser: argparse.ArgumentParser, prefix: str = "") -> None:
@@ -114,7 +114,7 @@ def _compare(args, cand: Candidate, inc: Candidate) -> dict[str, Any]:
     runtime_p95 = c["aggregate"]["runtime_p95"]
     if not args.no_serial_timing:
         cases = mf.cases_for_tier(mf.load(), "dev")
-        times = serial_runtimes(cand, cases, cache_roots("dev")[1])
+        times = serial_runtimes(cand, cases)
         runtime_p95 = float(np.percentile(times, 95))
         c["aggregate"]["runtime_p95_serial"] = runtime_p95
     drop = None

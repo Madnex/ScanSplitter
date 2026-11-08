@@ -159,3 +159,39 @@ the most easily, so they come last and under the strictest gate.
 6. [ ] Make the S1 parameter surface explicit, by moving v7's constants into one config object.
 7. [ ] S2 feature extractor and training script, with a group-CV baseline.
 8. [ ] A dry run of the whole loop for about 1 hour, to check the throughput and the ledger.
+
+## 9. Harness usage (`benchmarks/hillclimb/`, implemented 2026-11-08)
+
+Run everything as `uv run python -m benchmarks.hillclimb <command>` from the repo root
+(`benchmarks` is a package; `optuna` is in the `bench` dependency group, installed by default).
+Private data and state live under `~/.scansplitter/real-benchmark/` (override with
+`SCANSPLITTER_REAL_BENCHMARK_DIR`); the state dir is `hillclimb/` there.
+
+| Command | Purpose |
+|---|---|
+| `build-manifest` | `manifest-inner.json` to `manifest-v2.json`. Group = project id; all 40 cases go to `dev` (groups 6d449e, 959d49, 47e12e, extra). Refuses to overwrite without `--force`. |
+| `export-project --project ID --group G --tier T` | Add the approved / auto-approved scans of a project as cases. Tier is mandatory (never defaulted, never auto-assigned to gate/sealed). Refuses a group that already lives in another tier. |
+| `evaluate [--config JSON] [--detector D] [--per-scan]` | Dev tier only. Per scan: BQ, F1@.5, F1@.85, count, coverage, tightness, error class (ok/missed/extra/clipped/shifted/loose). Aggregates: mean BQ, zero-edit rate, error-mass breakdown, runtime p50/p95. Appends an `evaluated` ledger row. |
+| `compare` / `accept` | Dev acceptance rule (section 4, rules 1 to 4) against the incumbent (`incumbent.json`, default v7 defaults). `accept` also writes a ledger row, optionally queries the gate (`--use-gate`), updates the incumbent and tags git `hc/NNNN` (`--tag`). `--synthetic-guard` adds the optional synthetic check. |
+| `gate [--baseline]` | Ladder gate. Prints only `accept|reject <score>` (rounded to 0.01). `--baseline` records the first rung. Budget 100 queries (`--budget` to change), enforced in `gate_state.json`; every query counts, also when it crashes. |
+| `sealed --confirm-human-milestone` | Human milestone only. Full per-scan results, appended to `sealed_log.jsonl`. |
+| `verify` | Check protected-file hashes. `verify --update --human` re-pins them after a reviewed change. |
+| `optimize-s1` | Optuna study over the v7 space (`v7_space.py`), SQLite-resumable. |
+| `ledger` | Show recent ledger rows. |
+
+A candidate is a detector id plus a JSON config: `v3`, `v4`, `v5`, `v7` (config = `V7Config`
+overrides), or `module:function` (config = kwargs).
+
+Notes on the implementation:
+
+- **Manifest.** Each case has `group`, `tier`, optional `negatives` (`{kind: ghost|border|empty_sleeve, rect}`) and `annotation_status`.
+  The manifest stores a sha256 of the sorted `(id, tier, group)` list. Every loader verifies it, so a hand edit of a tier fails.
+- **Annotation status.** `inner_photo_verified` marks the hand re-annotated cases. `manifest-inner.json` was re-annotated by hand from the approved project boxes; no script for it exists. Project boxes are looser (they include the print border), so exports default to `project_boxes_unverified`. Review them before relying on them.
+- **Cache.** The prediction cache is keyed by image sha, detector id, config hash and a hash of `detector.py` and `detector_v7.py`. The MobileSAM *encoder* output depends only on the scan, so it is cached per scan (npz keyed by the sha of the encoder input, with the encode time stored). Gate and sealed evaluations are never cached to disk.
+- **Speed.** A full dev evaluation (40 scans, 90 MP each) takes about 19 s of wall time with 6 workers on a warm embedding cache, and about 32 s cold. A fully cached repeat takes under 1 s. The scans are 90 MP, so JPEG decoding and memory bandwidth, not the SAM encoder, dominate; the embedding cache saves little. Scaling beyond about 3 workers is poor.
+- **Runtime.** Per-scan runtimes measured in the parallel pool are inflated about 3x. `compare` / `accept` therefore judge the 2.5 s p95 limit on a serial re-timing. The S1 study uses a constraint relative to the default's parallel p95 (`RUNTIME_RATIO_LIMIT`).
+- **Integrity.** The evaluator, metrics, stats, gate, sealed, manifest loader, cache, guard, CLI, `benchmarks/evaluate.py` and `benchmark_metrics.py` are hash-pinned in `protected_hashes.json`. `tests/test_hillclimb.py::test_protected_files_unchanged` and the `gate` / `sealed` / `accept` commands enforce it. This stops accidental edits; a determined agent could also edit the hash file, so CI and review must watch that file.
+- **Gate leakage.** `gate_state.json` holds only rounded scores. An agent that can read the file system can still read it; run agents without access to `~/.scansplitter/real-benchmark/` outside the CLI when that matters.
+- **Error classes.** One class per scan, assigned by priority: more unmatched wanted prints than extras is `missed`; the reverse is `extra`; equal non-zero counts are `shifted`; with everything matched, clearly lower coverage than tightness is `clipped`, the reverse is `loose`, otherwise `shifted`. Error mass is the sum of (1 − BQ) over scans of a class. The program's per-box breakdown in section 1 is not reproduced exactly.
+- **S1 objective.** Group-CV mean BQ minus 0.5 · std over folds. Nothing is trained in S1, so the folds are just a stability penalty over the same predictions. With fewer than k groups the folds fall back to leave-one-group-out with a warning (dev currently has 4 groups).
+- **Not done.** The 50 MB model-size check exists in the rule but nothing supplies `model_bytes` yet. The v5 constants that v7 reuses beyond the two v5 knobs in `V7Config` are not threaded (v5 internals are not clean to thread). Real-parts synthetic data and the v6 canary (items 4 and 5) are not part of this harness.

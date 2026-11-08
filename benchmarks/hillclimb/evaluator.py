@@ -187,17 +187,21 @@ def evaluate_cases(
     }
 
 
-def serial_runtimes(
-    candidate: Candidate,
-    cases: list[dict[str, Any]],
-    embedding_dir: Path | None = None,
-) -> list[float]:
-    """Per-scan runtimes measured one scan at a time in this process (no prediction cache).
+def serial_runtimes(candidate: Candidate, cases: list[dict[str, Any]]) -> list[float]:
+    """Per-scan runtimes measured one scan at a time in this process.
+
+    No prediction cache and no embedding cache: the stored encode times come from the
+    contended parallel pass, so only an uncached run is an honest solo timing.
 
     Parallel evaluation shares memory bandwidth, so its per-scan runtimes are inflated
     (about 3x for 6 workers on 90 MP scans); the p95 runtime limit is judged on these.
     """
+    from scansplitter import detector as d
+
     src_hash = cache_mod.source_hash(candidate.detector)
+    proxy = d._mobilesam_encoder_session
+    if isinstance(proxy, cache_mod._CachedEncoder):  # only when workers=1 ran in-process
+        d._mobilesam_encoder_session = proxy._real
     out = []
     for case in cases:
         job = {
@@ -207,9 +211,10 @@ def serial_runtimes(
             "config": candidate.config,
             "source_hash": src_hash,
             "cache_dir": None,
-            "embedding_dir": str(embedding_dir) if embedding_dir else None,
+            "embedding_dir": None,
         }
         out.append(_predict(job)["runtime"])
+    d._mobilesam_encoder_session = proxy
     return out
 
 
