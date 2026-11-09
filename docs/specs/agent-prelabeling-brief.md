@@ -38,13 +38,14 @@ Follow it exactly.
   - photo corners and tape
   - captions
   - the album page
+- Photos printed in newspaper or magazine clippings (halftone) count as
+  photos: box the printed picture, not the caption or the clipping paper.
 - Borderless prints: box the whole print. Rounded corners still count as
   the print.
 - A print seen through a cut-out mat or window, oval or rectangular: box the
   visible window opening.
 - Ignore:
   - handwriting and printed text
-  - newspaper or magazine clippings (halftone prints, printed captions)
   - drawings and paintings
   - empty sleeves or frames
   - colour targets and rulers at the scan edge
@@ -65,7 +66,7 @@ Follow it exactly.
    Finish with a check of the full overview, using
    `overview <id> '<quads>'`, to confirm no print was missed or duplicated.
 3. Run `save` with the final quads. In the note, record any judgement call,
-   for example "oval mats: window opening", "skipped 2 clippings", or
+   for example "oval mats: window opening", "clipping photos boxed", or
    "facing page cut off".
 
 To save context, you do not need to re-view a crop after a tiny correction.

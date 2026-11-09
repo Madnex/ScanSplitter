@@ -37,7 +37,7 @@ The method turns box-drawing into those three skills:
    (see the brief). It covers the cases that would otherwise be ambiguous:
    - inner photo vs. border
    - mat windows: oval and arched windows are boxed at the window opening
-   - clippings, drawings and colour targets are excluded
+   - halftone clipping photos count; drawings and colour targets are excluded
    - prints cut off at the scan edge
 6. **A note per page.** Every save carries a free-text note recording the
    judgement call made on that page, for example "oval mats: window opening"
@@ -163,9 +163,10 @@ hill-climb harness (`benchmark_metrics.py`).
 
 ## 7. Open policy questions found while labeling
 
-- Pages with only newspaper or magazine clippings (12) were saved with 0
-  boxes. The suggestion is to *reject* these pages instead, so the detector
-  is not trained to ignore halftone photos.
+- **Decided (from Jan's gold, 2026-11-09): halftone clipping photos count.**
+  Jan boxed them on 10 of the 12 clippings-only pages; the brief now says so.
+  Pages with only newspaper or magazine clippings (12) were saved with 0
+  boxes by the first Opus run.
 - Unexposed white strips on snapshot prints: excluded so far.
 - Fully faded or blank prints: boxed as prints so far.
 - An uncut sheet of 16 carte frames: one box per frame. A stereo pair: one box.
@@ -217,3 +218,35 @@ Findings:
 
 Sample, scorer and brief are in the session scratchpad (`haiku/`). Rebuild
 them from this description if needed.
+
+### 8.1 Haiku discovery + Opus edge pass
+
+In this pass, Opus agents started from Haiku's quads, with 7 pages per agent.
+They refined the edges and added or dropped prints only in clear cases. The
+clippings rule was updated first (§7).
+- Saved to layer `haiku_opus`.
+- Audit: clean.
+
+| Layer | Box quality | Mean IoU | Strict F1 | Count correct |
+|---|---|---|---|---|
+| claude (Opus alone) | 0.949 | 0.949 | 0.950 | 95.0% |
+| haiku | 0.896 | 0.905 | 0.867 | 90.0% |
+| haiku_opus | 0.942 | 0.965 | 0.944 | 95.0% |
+
+- Without page 975a7d79, the hybrid reaches 0.963 box quality, against 0.948
+  for Opus alone. On that page, gold boxes only the albumen print, while the
+  edge pass followed the new clippings rule and added 16 clipping photos.
+- **The edge pass fixes what Haiku gets wrong.**
+  - Prints shot in perspective inside plastic sleeves (6587d958, db514df4).
+  - Arched mat tops, raised to the arch peak.
+  - White print margins.
+  - The clippings pages Haiku had left empty.
+- **It does not save Opus tokens.** The edge pass cost about 18k–26k
+  Opus tokens per page, the same as Opus labeling from scratch. Starting from
+  a cheap model's quads does not make the Opus step cheaper.
+- **The cost lever is a selective or non-LLM edge pass instead.**
+  - Run the Opus refine only on pages flagged as risky: perspective or
+    sleeves, mats, low Haiku/v7 agreement, dense pages.
+  - Or use classical edge snapping (§6, item 4).
+  - In the run, 15 of 42 pages came back "no change" or with changes under
+    1%.
