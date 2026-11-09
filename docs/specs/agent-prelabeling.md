@@ -173,3 +173,47 @@ hill-climb harness (`benchmark_metrics.py`).
   neighbouring prints.
 - Photos of artworks: counted as prints. Chromolithograph scraps and printed
   cards: excluded.
+
+## 8. Haiku 5.5 run (2026-11-09)
+
+The same brief and tool, run by Haiku 5.5 subagents:
+- Layer `haiku`, 7 agents of 6 pages each.
+- Sample: 42 public gold pages, 188 prints, stratified across every album
+  group and tier.
+- The agents were told not to look at existing labels. The transcript audit
+  showed no image failures, no catalog reads and no repeated saves.
+
+Scored against Jan's gold with `score_rectangles` (40 scorable pages):
+
+| Layer | Box quality | Mean IoU | Strict F1 | Count correct | Pages with all IoU ≥ 0.95 |
+|---|---|---|---|---|---|
+| claude (Opus) | 0.949 | 0.949 | 0.950 | 95.0% | 92.5% |
+| haiku | 0.896 | 0.905 | 0.867 | 90.0% | 55.0% |
+| v7 | 0.601 | 0.689 | 0.413 | 50.0% | 10.0% |
+| v5 | 0.511 | 0.598 | 0.310 | 42.5% | 2.5% |
+
+Caveat: Jan's gold labels were made by correcting the Opus layer, so the
+Opus score is biased upward. The Haiku and detector scores are unbiased.
+
+Findings:
+- **Haiku finds the prints but places edges less precisely.**
+  - Counts are nearly as good as Opus.
+  - Its losses are edge placement: per-page box quality was 0.80–0.93 on 9
+    pages, against 0.96–1.00 for Opus. It struggles most on prints in
+    plastic sleeves, arched mat windows and dense overlapping pages.
+  - There were a few interpretation slips, for example boxing a whole
+    cabinet card face instead of the photo.
+- **Both models scored 0 on 2 clippings pages (9414cb24, 36bb1bca),** because
+  Jan's gold boxes the halftone clippings there. The brief excludes
+  clippings, so this is a policy mismatch. The brief should follow the gold
+  decision (see §7).
+- **Cost:** about 135k–170k subagent tokens per 6-page batch, about
+  25k tokens per page (Opus used 9k–20k per page). Wall time was 4.5–6.5
+  minutes per batch.
+- **Verdict:** Haiku alone is a usable pre-labeler, at roughly 4x fewer
+  manual corrections than v7. It is not at Opus quality. The cheap path most
+  likely to close the gap is Haiku for discovery plus a stronger edge pass:
+  Opus refine, or classical edge snapping (§6, items 2 and 4).
+
+Sample, scorer and brief are in the session scratchpad (`haiku/`). Rebuild
+them from this description if needed.

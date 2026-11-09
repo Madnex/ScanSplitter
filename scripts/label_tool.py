@@ -75,6 +75,7 @@ def main():
     ap.add_argument("quads", nargs="?", default="[]")
     ap.add_argument("--layer", default="claude")
     ap.add_argument("--note", default="")
+    ap.add_argument("--model", default="claude-opus-5.5 (agent, grid+zoom)")
     ap.add_argument("--margin", type=float, default=0.08)
     a = ap.parse_args()
     cat = get_catalog()
@@ -86,7 +87,7 @@ def main():
         for q in quads:
             (cx, cy), (w, h), ang = cv2.minAreaRect(np.array(q, np.float32))
             rects.append([round(cx, 1), round(cy, 1), round(w, 1), round(h, 1), round(ang, 2)])
-        entry = {"rects": rects, "runtime": None, "model": "claude-opus-5.5 (agent, grid+zoom)",
+        entry = {"rects": rects, "runtime": None, "model": a.model,
                  "ts": dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "note": a.note}
         cat.apply_prelabels(it["id"], {a.layer: entry}, it["disagreement"], it["consensus"], None, False)
         print(f"saved {len(rects)} boxes to {it['id'][:8]} layer={a.layer}")
