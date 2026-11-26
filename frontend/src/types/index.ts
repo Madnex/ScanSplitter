@@ -53,6 +53,7 @@ export type DetectionMode =
   | "scansplitterv3"
   | "scansplitterv4"
   | "scansplitterv5"
+  | "scansplitterv8"
   | "scansplitterv7"
   | "openrouter"
   | "album-splitter";

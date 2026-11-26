@@ -98,6 +98,7 @@ DETECTION_MODES = {
     "scansplitterv4",
     "scansplitterv5",
     "scansplitterv7",
+    "scansplitterv8",
     "openrouter",
     "album-splitter",
 }
@@ -416,7 +417,7 @@ class ProjectStore:
                             raise HTTPException(
                                 status_code=400,
                                 detail=(
-                                    "detection_mode must be one of: scansplitterv7, scansplitterv5, "
+                                    "detection_mode must be one of: scansplitterv8, scansplitterv7, scansplitterv5, "
                                     "scansplitterv4, scansplitterv3, openrouter, "
                                     "album-splitter"
                                 ),

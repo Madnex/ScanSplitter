@@ -26,6 +26,7 @@ export function DetectionControls({ settings, onChange, disabled = false }: {
     <label className="flex items-center gap-3"><input className="size-4 shrink-0" type="checkbox" checked={settings.autoRotate} onChange={e => update({ autoRotate: e.target.checked })} />Auto-rotate {album ? "pages" : "photos"}</label>
     {!album && <details className="border-t pt-4"><summary className="cursor-pointer font-medium">Advanced photo settings</summary><div className="mt-4 space-y-4">
       {!cloud && <label className="block">Algorithm version<select className={selectClass} value={settings.detectionMode} onChange={e => update({ detectionMode: e.target.value as DetectionSettings["detectionMode"] })}>
+        <option value="scansplitterv8">ScanSplitter v8 (image-splitter)</option>
         <option value="scansplitterv7">ScanSplitter v7 (recommended)</option><option value="scansplitterv5">v5 · Previous</option><option value="scansplitterv4">v4 · Older</option><option value="scansplitterv3">v3 · Classic</option>
       </select></label>}
       <label htmlFor={`${id}-min`} className="block"><span className="flex items-baseline justify-between gap-3"><span>Minimum photo area</span><span className="shrink-0 font-medium tabular-nums">{settings.minArea}%</span></span><input id={`${id}-min`} className="mt-2 w-full" type="range" min="1" max={Math.min(50, settings.maxArea - 1)} value={settings.minArea} onChange={e => update({ minArea: Number(e.target.value) })} /></label>
