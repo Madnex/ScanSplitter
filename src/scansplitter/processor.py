@@ -63,7 +63,7 @@ def process_image(
         "scansplitterv7",
         "scansplitterv8",
         "album-splitter",
-    ] = "scansplitterv7",
+    ] = "scansplitterv8",
     album_layout: AlbumLayout = "auto",
 ) -> list[ProcessedImage]:
     """
@@ -77,7 +77,7 @@ def process_image(
         edge_cleanup_mode: Off, conservative scan-background trim, or tight margin trim
         min_area_ratio: Minimum photo area as fraction of scan
         max_area_ratio: Maximum photo area as fraction of scan
-        detection_mode: "scansplitterv7" (default), v8, v5, v4, v3, or "album-splitter"
+        detection_mode: "scansplitterv8" (default), v7, v5, v4, v3, or "album-splitter"
 
     Returns:
         List of ProcessedImage objects
@@ -131,7 +131,7 @@ def process_file(
         "scansplitterv7",
         "scansplitterv8",
         "album-splitter",
-    ] = "scansplitterv7",
+    ] = "scansplitterv8",
     album_layout: AlbumLayout = "auto",
 ) -> list[ProcessedImage]:
     """
@@ -144,7 +144,7 @@ def process_file(
         min_area_ratio: Minimum photo area as fraction of scan
         max_area_ratio: Maximum photo area as fraction of scan
         pdf_dpi: DPI for PDF rendering
-        detection_mode: "scansplitterv7" (default), v8, v5, v4, v3, or "album-splitter"
+        detection_mode: "scansplitterv8" (default), v7, v5, v4, v3, or "album-splitter"
 
     Returns:
         List of ProcessedImage objects

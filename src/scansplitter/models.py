@@ -43,7 +43,7 @@ MOBILESAM_DECODER_URLS = [
 MOBILESAM_DECODER_FILENAME = "sam_mask_decoder_single.onnx"
 
 # Cache directory for models
-MODELS_DIR = Path(__file__).parent / "model_cache"
+MODELS_DIR = Path.home() / "model_cache"
 
 
 _MODEL_SPECS: dict[str, dict[str, Any]] = {

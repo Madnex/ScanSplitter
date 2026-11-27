@@ -250,7 +250,7 @@ export async function detectBoxes(
   page: number,
   minArea: number,
   maxArea: number,
-  detectionMode: DetectionMode = "scansplitterv7",
+  detectionMode: DetectionMode = "scansplitterv8",
   albumLayout: AlbumLayout = "auto",
   signal?: AbortSignal,
   onProgress?: (progress: number, stage: string | null) => void

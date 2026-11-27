@@ -72,7 +72,7 @@ function App() {
     autoRotate: true,
     edgeCleanupMode: "tight",
     autoDetect: true,
-    detectionMode: "scansplitterv7",
+    detectionMode: "scansplitterv8",
     albumLayout: "auto",
   });
 
