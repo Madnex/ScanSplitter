@@ -1,0 +1,40 @@
+services:
+  scansplitter:
+    build: .
+    image: scansplitter-v8:local
+    restart: unless-stopped
+    # Retain local mode and make the service available via the existing SSH tunnel.
+    network_mode: host
+    user: "${SCANSPLITTER_UID:?Set SCANSPLITTER_UID}:${SCANSPLITTER_GID:?Set SCANSPLITTER_GID}"
+    environment:
+      HOME: /data
+      SCANSPLITTER_DATA_DIR: /data
+      RCLONE_CONFIG: /rclone/rclone.conf
+    command:
+      - --host
+      - "127.0.0.1"
+      - --port
+      - "${SCANSPLITTER_PORT:-8766}"
+      - --output-directory
+      - /output
+    volumes:
+      - type: bind
+        source: /srv/paperless/fotos
+        target: /srv/paperless/fotos
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${SCANSPLITTER_STATE_DIR:-/home/admin/.scansplitter-v8}"
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${SCANSPLITTER_EXPORT_DIR:-/home/admin/scansplitter-ausgabe}"
+        target: /output
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${SCANSPLITTER_RCLONE_DIR:?Set SCANSPLITTER_RCLONE_DIR}"
+        target: /rclone
+        bind:
+          create_host_path: false

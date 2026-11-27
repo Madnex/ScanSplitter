@@ -73,6 +73,12 @@ def main():
         help="Enable auto-reload for development",
     )
 
+    api_parser.add_argument(
+        "--output-directory",
+        type=Path,
+        help="Server folder for Quick and Projects exports",
+    )
+
     # Process command
     process_parser = subparsers.add_parser("process", help="Process files from command line")
     process_parser.add_argument(
@@ -153,6 +159,14 @@ def main():
 
         # Host-filesystem features (native directory picker, local export)
         # are only safe when the server is reachable from this machine alone.
+        if getattr(args, "output_directory", None) is not None:
+            output_directory = args.output_directory.expanduser().resolve()
+            try:
+                output_directory.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                parser.error(f"Cannot create output directory: {exc}")
+            os.environ["SCANSPLITTER_OUTPUT_DIRECTORY"] = str(output_directory)
+
         # Respect an explicit override, otherwise derive from the bind host.
         if "SCANSPLITTER_LOCAL_MODE" not in os.environ:
             loopback = host in ("127.0.0.1", "localhost", "::1")

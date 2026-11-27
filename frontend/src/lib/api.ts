@@ -35,20 +35,22 @@ export function isAbortError(error: unknown): boolean {
   );
 }
 
-export async function uploadFile(file: File): Promise<{
+export async function uploadFile(file: File | string): Promise<{
   sessionId: string;
   filename: string;
   pageCount: number;
   imageWidth: number;
   imageHeight: number;
 }> {
-  const formData = new FormData();
-  formData.append("file", file);
-
-  const response = await fetch(`${API_BASE}/upload`, {
-    method: "POST",
-    body: formData,
-  });
+  let response: Response;
+  if (typeof file === "string") {
+    const query = new URLSearchParams({ filename: file });
+    response = await fetch(`${API_BASE}/scanner-files?${query}`, { method: "POST" });
+  } else {
+    const formData = new FormData();
+    formData.append("file", file);
+    response = await fetch(`${API_BASE}/upload`, { method: "POST", body: formData });
+  }
 
   if (!response.ok) {
     await throwForResponse(response, `Upload failed: ${response.statusText}`);

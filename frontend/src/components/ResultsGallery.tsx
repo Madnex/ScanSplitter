@@ -1,6 +1,6 @@
 import { buildExportPayload } from "@/lib/utils";
 import { useMemo, useState } from "react";
-import { Download, FolderDown, FolderOpen, RotateCcw, RotateCw, Expand, Calendar, ArrowUp, ArrowDown } from "lucide-react";
+import { Download, FolderDown, RotateCcw, RotateCw, Expand, Calendar, ArrowUp, ArrowDown } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,10 +32,6 @@ interface ResultsGalleryProps {
   onMoveImage: (id: string, offset: -1 | 1) => void;
   isExporting: boolean;
   exportProgress?: JobProgress | null;
-  isBrowsingOutputDirectory: boolean;
-  outputDirectory: string;
-  onOutputDirectoryChange: (path: string) => void;
-  onBrowseOutputDirectory: () => void;
   outputFormat: "jpeg" | "png";
   onOutputFormatChange: (format: "jpeg" | "png") => void;
   includeGps: boolean;
@@ -57,10 +53,6 @@ export function ResultsGallery({
   onMoveImage,
   isExporting,
   exportProgress = null,
-  isBrowsingOutputDirectory,
-  outputDirectory,
-  onOutputDirectoryChange,
-  onBrowseOutputDirectory,
   outputFormat,
   onOutputFormatChange,
   includeGps,
@@ -171,8 +163,8 @@ export function ResultsGallery({
               size="sm"
               variant="outline"
               onClick={onExportLocal}
-              disabled={isExporting || !outputDirectory || displayImages.length === 0}
-              title={!outputDirectory ? "Set output directory first" : "Export to directory"}
+              disabled={isExporting || displayImages.length === 0}
+              title="Export to server output folder"
               className="h-7 flex-1"
             >
               <FolderDown className="w-3 h-3 mr-1" />
@@ -198,28 +190,6 @@ export function ResultsGallery({
           )}
 
           {/* Output directory */}
-          <div className="mt-2">
-            <div className="flex gap-1">
-              <Input
-                value={outputDirectory}
-                onChange={(e) => onOutputDirectoryChange(e.target.value)}
-                placeholder="/path/to/output"
-                className="text-xs h-7 flex-1"
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 px-2 text-xs shrink-0"
-                onClick={onBrowseOutputDirectory}
-                disabled={isBrowsingOutputDirectory}
-                title="Browse for output directory"
-              >
-                <FolderOpen className="w-3 h-3" />
-                Browse
-              </Button>
-            </div>
-          </div>
-
           {/* Naming pattern */}
           <div className="mt-3 space-y-2">
             <div className="flex items-center justify-between gap-2">

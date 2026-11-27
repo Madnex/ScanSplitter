@@ -10,6 +10,7 @@ import { MetadataEditor } from "@/components/projects/MetadataEditor";
 import { BackPairingEditor } from "@/components/projects/BackPairingEditor";
 import { DeliveryDialog } from "@/components/projects/DeliveryDialog";
 import { useProject } from "@/hooks/useProject";
+import { ScannerOriginalActions } from "@/components/ScannerOriginalActions";
 import { detectProjectScans, exportProject, patchProject, uploadProjectScans } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { DetectionMode } from "@/types";
@@ -134,6 +135,49 @@ export function ProjectOverview({ projectId, onBack, onReview, showToast }: Proj
   const [filter, setFilter] = useState<FilterTab>("all");
   const [autoDetectUploads, setAutoDetectUploads] = useState(true);
   const [isUploading, setIsUploading] = useState(false);
+  const [scannerFiles, setScannerFiles] = useState<string[] | null>(null);
+  const [selectedScannerFile, setSelectedScannerFile] = useState("");
+  const [scannerBusy, setScannerBusy] = useState(false);
+
+  async function loadScannerFiles() {
+    setScannerBusy(true);
+    try {
+      const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/scanner-files`);
+      if (!response.ok) {
+        throw new Error((await response.json()).detail || "Could not read scanner folder");
+      }
+      const files: string[] = await response.json();
+      setScannerFiles(files);
+      setSelectedScannerFile("");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not read scanner folder", "error");
+    } finally {
+      setScannerBusy(false);
+    }
+  }
+
+  async function importScannerFile() {
+    if (!selectedScannerFile) return;
+    setScannerBusy(true);
+    try {
+      const params = new URLSearchParams({
+        filename: selectedScannerFile,
+        detect: String(autoDetectUploads),
+      });
+      const response = await fetch(
+        `/api/projects/${encodeURIComponent(projectId)}/scanner-files?${params}`,
+        { method: "POST" },
+      );
+      if (!response.ok) {
+        throw new Error((await response.json()).detail || "Could not import scan");
+      }
+      await refresh();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not import scan", "error");
+    } finally {
+      setScannerBusy(false);
+    }
+  }
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState<{ progress: number; stage: string | null } | null>(null);
   const [isQueueingDetect, setIsQueueingDetect] = useState(false);
@@ -448,6 +492,41 @@ export function ProjectOverview({ projectId, onBack, onReview, showToast }: Proj
             {isUploading ? "Uploading…" : "Drop scans here or click to upload (images or PDFs, multi-select)"}
           </span>
         </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" disabled={scannerBusy || isUploading} onClick={() => void loadScannerFiles()}>
+          Browse scanner folder
+        </Button>
+        {scannerFiles?.length === 0 && <span className="text-sm">No scans found</span>}
+        {!!scannerFiles?.length && (
+          <>
+            <select
+              aria-label="Scan from scanner folder"
+              className="bg-background rounded border px-2 py-1 text-sm"
+              value={selectedScannerFile}
+              disabled={scannerBusy}
+              onChange={(event) => setSelectedScannerFile(event.target.value)}
+            >
+              <option value="">Select a scan</option>
+              {scannerFiles.map((filename) => <option key={filename} value={filename}>{filename}</option>)}
+            </select>
+            <Button
+              disabled={!selectedScannerFile || scannerBusy || isUploading}
+              onClick={() => void importScannerFile()}
+            >
+              Import scan
+            </Button>
+            <ScannerOriginalActions
+              filename={selectedScannerFile}
+              disabled={scannerBusy || isUploading || isExporting}
+              onDone={(filename) => {
+                setSelectedScannerFile("");
+                setScannerFiles((current) => current?.filter((item) => item !== filename) ?? null);
+              }}
+              showToast={showToast}
+            />
+          </>
+        )}
       </div>
 
       {/* Filter tabs + Start review */}

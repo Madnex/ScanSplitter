@@ -1,6 +1,7 @@
 import { selectPage } from "@/lib/quickMode";
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { HelpCircle } from "lucide-react";
+import { ScannerOriginalActions } from "@/components/ScannerOriginalActions";
 import { FileUpload } from "@/components/FileUpload";
 import { FileTabs } from "@/components/FileTabs";
 import { ImageCanvas } from "@/components/ImageCanvas";
@@ -14,7 +15,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { KeyboardShortcutsDialog } from "@/components/KeyboardShortcutsDialog";
 import { Button } from "@/components/ui/button";
 import { ProjectsRoot } from "@/components/projects/ProjectsRoot";
-import { uploadFile, detectBoxes, cropImages, exportZip, exportLocal, getImageUrl, isAbortError, FileConflictError, getModelStatuses, selectDirectory, startModelDownload } from "@/lib/api";
+import { uploadFile, detectBoxes, cropImages, exportZip, exportLocal, getImageUrl, isAbortError, FileConflictError, getModelStatuses, startModelDownload } from "@/lib/api";
 import { findDuplicateName, withGeneratedNames } from "@/lib/naming";
 import { cropTargets, moveCroppedImage, nextPendingDetectionIndex } from "@/lib/quickMode";
 import { buildExportPayload } from "@/lib/utils";
@@ -83,7 +84,6 @@ function App() {
   const [isDetecting, setIsDetecting] = useState(false);
   const [isCropping, setIsCropping] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-  const [isBrowsingOutputDirectory, setIsBrowsingOutputDirectory] = useState(false);
 
   // Background-job progress for the operations that now run through
   // runJob (detect/crop/export/export-local). null means "not running" -
@@ -95,10 +95,6 @@ function App() {
   const [cropProgress, setCropProgress] = useState<{ progress: number; stage: string | null } | null>(null);
   const [exportProgress, setExportProgress] = useState<{ progress: number; stage: string | null } | null>(null);
 
-  // Output directory (persisted to localStorage)
-  const [outputDirectory, setOutputDirectory] = useState<string>(() =>
-    localStorage.getItem("scansplitter_output_dir") ?? ""
-  );
 
   // Export format is shared by ZIP, local-directory, and individual-image
   // downloads in Quick mode. Remember it alongside the output directory so
@@ -222,9 +218,6 @@ function App() {
   }, [settings.detectionMode, refreshModelStatuses]);
 
   // Persist output directory to localStorage
-  useEffect(() => {
-    localStorage.setItem("scansplitter_output_dir", outputDirectory);
-  }, [outputDirectory]);
 
   useEffect(() => {
     localStorage.setItem("scansplitter_output_format", outputFormat);
@@ -397,7 +390,7 @@ function App() {
   }, [settings.minArea, settings.maxArea, settings.detectionMode, settings.albumLayout, ensureModelReady, showToast]);
 
   // Handle file upload (multiple files)
-  const handleUpload = useCallback(async (filesToUpload: File[]) => {
+  const handleUpload = useCallback(async (filesToUpload: (File | string)[]) => {
     setIsUploading(true);
     const startIndex = files.length;
 
@@ -418,7 +411,7 @@ function App() {
         };
         setFiles((prev) => [...prev, newFile]);
         } catch (error) {
-          failures.push(`${file.name}: ${error instanceof Error ? error.message : "Upload failed"}`);
+          failures.push(`${typeof file === "string" ? file : file.name}: ${error instanceof Error ? error.message : "Upload failed"}`);
         }
       }
       if (failures.length) showToast(failures.join("; "), "error");
@@ -434,6 +427,23 @@ function App() {
       setIsUploading(false);
     }
   }, [files.length, showToast]);
+
+  const [quickScannerFiles, setQuickScannerFiles] = useState<string[] | null>(null);
+  const [quickScannerSelection, setQuickScannerSelection] = useState("");
+  const [quickScannerLoading, setQuickScannerLoading] = useState(false);
+
+  async function browseQuickScannerFolder() {
+    setQuickScannerLoading(true);
+    try {
+      const response = await fetch("/api/scanner-files");
+      if (!response.ok) throw new Error((await response.json()).detail || "Cannot read scanner folder");
+      setQuickScannerFiles(await response.json());
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Cannot read scanner folder", "error");
+    } finally {
+      setQuickScannerLoading(false);
+    }
+  }
 
   // Handle file tab selection
   const handleSelectFile = useCallback((index: number) => {
@@ -917,7 +927,7 @@ function App() {
     try {
       const result = await exportLocal(
         activeFile.sessionId,
-        outputDirectory,
+        "",
         outputFormat,
         85,
         images,
@@ -926,7 +936,7 @@ function App() {
         undefined,
         (progress, stage) => setExportProgress({ progress, stage })
       );
-      showToast(`Exported ${result.count} images to ${outputDirectory}`, "success");
+      showToast(`Exported ${result.count} images to the server output folder`, "success");
     } catch (error) {
       console.error("Export failed:", error);
 
@@ -941,35 +951,17 @@ function App() {
       setIsExporting(false);
       setExportProgress(null);
     }
-  }, [activeFile, exportImages, outputDirectory, outputFormat, includeGps, showToast]);
+  }, [activeFile, exportImages, outputFormat, includeGps, showToast]);
 
   const handleExportLocal = useCallback(async () => {
-    if (!outputDirectory.trim()) {
-      showToast("Please enter an output directory", "error");
-      return;
-    }
     await doExportLocal(false);
-  }, [outputDirectory, showToast, doExportLocal]);
+  }, [doExportLocal]);
 
   const handleOverwriteConfirm = useCallback(async () => {
     setOverwriteDialog(null);
     await doExportLocal(true);
   }, [doExportLocal]);
 
-  const handleBrowseOutputDirectory = useCallback(async () => {
-    setIsBrowsingOutputDirectory(true);
-    try {
-      const selectedDirectory = await selectDirectory(outputDirectory);
-      if (selectedDirectory) {
-        setOutputDirectory(selectedDirectory);
-      }
-    } catch (error) {
-      console.error("Directory picker failed:", error);
-      showToast(error instanceof Error ? error.message : "Failed to open directory picker", "error");
-    } finally {
-      setIsBrowsingOutputDirectory(false);
-    }
-  }, [outputDirectory, showToast]);
 
   // Handle scan navigation (file + page combined)
   const handleScanNavigate = useCallback((fileIndex: number, page: number) => {
@@ -1058,6 +1050,35 @@ function App() {
           {/* Left panel - Settings */}
           <div className={`${mobilePanel === "upload" ? "block" : "hidden"} xl:block space-y-4 xl:overflow-y-auto`}>
             <FileUpload onUpload={handleUpload} disabled={isUploading} />
+            <Button variant="outline" disabled={isUploading || quickScannerLoading}
+              onClick={() => void browseQuickScannerFolder()}>
+              Browse scanner folder
+            </Button>
+            {quickScannerFiles?.length === 0 && <p className="text-sm">No scans found</p>}
+            {!!quickScannerFiles?.length && (
+              <select
+                aria-label="Open scan from scanner folder"
+                className="block w-full rounded border bg-background px-2 py-1 text-sm"
+                value={quickScannerSelection}
+                disabled={isUploading || quickScannerLoading}
+                onChange={(event) => {
+                  setQuickScannerSelection(event.target.value);
+                  if (event.target.value) void handleUpload([event.target.value]);
+                }}
+              >
+                <option value="">Open a scan from the scanner folder</option>
+                {quickScannerFiles.map((name) => <option key={name} value={name}>{name}</option>)}
+              </select>
+            )}
+            <ScannerOriginalActions
+              filename={quickScannerSelection}
+              disabled={isUploading || isExporting || quickScannerLoading}
+              onDone={(filename) => {
+                setQuickScannerSelection("");
+                setQuickScannerFiles((current) => current?.filter((item) => item !== filename) ?? null);
+              }}
+              showToast={showToast}
+            />
             <SettingsPanel
               settings={settings}
               onSettingsChange={setSettings}
@@ -1135,10 +1156,6 @@ function App() {
               onMoveImage={handleMoveImage}
               isExporting={isExporting}
               exportProgress={exportProgress}
-              isBrowsingOutputDirectory={isBrowsingOutputDirectory}
-              outputDirectory={outputDirectory}
-              onOutputDirectoryChange={setOutputDirectory}
-              onBrowseOutputDirectory={handleBrowseOutputDirectory}
               outputFormat={outputFormat}
               onOutputFormatChange={setOutputFormat}
               includeGps={includeGps}

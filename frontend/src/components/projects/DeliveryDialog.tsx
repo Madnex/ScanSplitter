@@ -18,7 +18,6 @@ import {
 import type { Project } from "@/types/projects";
 
 const EMPTY_FORM = {
-  destination: "",
   server_url: "",
   api_key: "",
   base_url: "",
@@ -97,7 +96,7 @@ export function DeliveryDialog({ project, onClose, showToast }: DeliveryDialogPr
       ? !!form.password
       : false;
   const canDeliver = target === "folder"
-    ? !!form.destination.trim()
+    ? true
     : target === "immich"
       ? !!form.server_url.trim() && (hasEnteredSecret || hasSavedSecret)
       : !!form.base_url.trim() && !!form.username.trim() && (hasEnteredSecret || hasSavedSecret);
@@ -121,7 +120,7 @@ export function DeliveryDialog({ project, onClose, showToast }: DeliveryDialogPr
     setProgress({ value: 0, stage: "starting" });
     try {
       const targetConfig = target === "folder"
-        ? { destination: form.destination.trim(), overwrite }
+        ? { overwrite }
         : target === "immich"
           ? {
               server_url: form.server_url.trim(),
@@ -204,10 +203,7 @@ export function DeliveryDialog({ project, onClose, showToast }: DeliveryDialogPr
         <div className="mt-3 grid gap-3">
           {target === "folder" && (
             <>
-              <label className="text-sm">
-                Destination folder
-                <Input value={form.destination} onChange={(event) => set("destination", event.target.value)} placeholder="/Users/me/Pictures/Imports" />
-              </label>
+              <p className="text-sm">Export to the server output folder.</p>
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={overwrite} onChange={(event) => setOverwrite(event.target.checked)} />
                 Allow overwriting existing files in the destination

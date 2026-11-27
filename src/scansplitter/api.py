@@ -9,7 +9,7 @@ import sys
 import uuid
 import zipfile
 from collections.abc import Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -1024,6 +1024,20 @@ def export_zip(request: ExportRequest):
     )
 
 
+def _quick_export_date_folder(date_taken: str | None) -> Path:
+    """Return the folder for a photo's capture date."""
+    from datetime import date
+
+    if date_taken:
+        try:
+            captured = date.fromisoformat(date_taken.strip()[:10].replace(":", "-"))
+        except ValueError:
+            pass
+        else:
+            return Path(f"{captured.year:04d}", f"{captured.month:02d}")
+    return Path("unbekannt")
+
+
 def run_export_local(
     request: ExportLocalRequest,
     progress_cb: ProgressCallback = _noop_progress,
@@ -1047,7 +1061,7 @@ def run_export_local(
             original_exif_raw = session.exif_data[first_filename].get("_raw")
 
     # Validate output directory
-    output_path = Path(request.output_directory).expanduser().resolve()
+    output_path = _configured_output_directory()
 
     if not output_path.exists():
         raise HTTPException(status_code=400, detail=f"Directory does not exist: {output_path}")
@@ -1056,30 +1070,35 @@ def run_export_local(
 
     ext = "png" if request.format.lower() == "png" else "jpg"
 
-    def safe_output_file(name: str) -> Path:
+    session_date, clear_date = _session_date_state(session)
+    legacy_date = None if clear_date else session_date
+
+    def safe_output_file(name: str, date_taken: str | None) -> Path:
         """Resolve a sanitized output path and enforce containment in output_path."""
         filename = f"{sanitize_name(name, default='photo')}.{ext}"
-        candidate = output_path / filename
+        candidate = output_path / _quick_export_date_folder(date_taken) / filename
         if not candidate.resolve().is_relative_to(output_path):
             raise HTTPException(status_code=400, detail=f"Invalid output filename: {name}")
         return candidate
 
     # Build list of filenames that would be created (sanitized to basenames)
-    filenames: list[str] = []
+    filenames: list[Path] = []
     if request.images:
-        filenames = [safe_output_file(img_data.name).name for img_data in request.images]
+        filenames = [
+            safe_output_file(img_data.name, img_data.date_taken) for img_data in request.images
+        ]
     elif session.cropped_images:
         for i, img_path in enumerate(session.cropped_images, 1):
             if img_path.exists():
                 img_id = img_path.stem.replace("cropped_", "")
                 if request.names and img_id in request.names:
-                    filenames.append(safe_output_file(request.names[img_id]).name)
+                    filenames.append(safe_output_file(request.names[img_id], legacy_date))
                 else:
-                    filenames.append(f"photo_{i:03d}.{ext}")
+                    filenames.append(safe_output_file(f"photo_{i:03d}", legacy_date))
 
     # Check for existing files if overwrite is not enabled
     if not request.overwrite:
-        existing_files = [f for f in filenames if (output_path / f).exists()]
+        existing_files = [str(path.relative_to(output_path)) for path in filenames if path.exists()]
         if existing_files:
             raise HTTPException(
                 status_code=409,
@@ -1099,7 +1118,8 @@ def run_export_local(
             for index, img_data in enumerate(request.images, 1):
                 _check_cancelled(is_cancelled)
                 progress_cb(int(90 * (index - 1) / max(total, 1)), f"encoding image {index}/{total}")
-                output_file = safe_output_file(img_data.name)
+                output_file = safe_output_file(img_data.name, img_data.date_taken)
+                output_file.parent.mkdir(parents=True, exist_ok=True)
                 payload = _quick_export_image(img_data, request.format, request.quality, request.include_gps, request.session_id)
                 with output_file.open("wb" if request.overwrite else "xb") as output:
                     output.write(payload)
@@ -1112,7 +1132,6 @@ def run_export_local(
 
             # Build EXIF once for the legacy path. Honor any date set/cleared
             # via /api/exif and the GPS privacy flag.
-            session_date, clear_date = _session_date_state(session)
             exif_bytes = create_exif_bytes(
                 date_taken=session_date,
                 original_exif=original_exif_raw,
@@ -1129,9 +1148,10 @@ def run_export_local(
 
                     img_id = img_path.stem.replace("cropped_", "")
                     if request.names and img_id in request.names:
-                        output_file = safe_output_file(request.names[img_id])
+                        output_file = safe_output_file(request.names[img_id], legacy_date)
                     else:
-                        output_file = output_path / f"photo_{i:03d}.{ext}"
+                        output_file = safe_output_file(f"photo_{i:03d}", legacy_date)
+                    output_file.parent.mkdir(parents=True, exist_ok=True)
 
                     if request.format.lower() == "png":
                         img.save(output_file, "PNG", optimize=True)
@@ -1447,6 +1467,125 @@ def add_project_scans(pid: str, files: list[UploadFile] = File(...), detect: boo
     return {"scans": scans, "jobs": jobs}
 
 
+
+_SCANNER_FOLDER = Path("/srv/paperless/fotos")
+_SCANNER_ARCHIVE = "hans-onedrive:Fotos/Scans/Archiv"
+
+
+def _configured_output_directory() -> Path:
+    configured = os.environ.get("SCANSPLITTER_OUTPUT_DIRECTORY")
+    if not configured:
+        raise HTTPException(status_code=503, detail="Start ScanSplitter with --output-directory")
+    return Path(configured).expanduser().resolve()
+
+
+class ScannerActionRequest(BaseModel):
+    filename: str
+    action: Literal["archive", "delete"]
+
+
+@app.post("/api/scanner-files/action")
+def apply_scanner_action(request: ScannerActionRequest):
+    """Archive or delete the selected original from the scanner inbox."""
+    import fcntl
+    import subprocess
+
+    with _open_scanner_file(request.filename) as source:
+        try:
+            fcntl.flock(source, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise HTTPException(status_code=409, detail='Another action is running for this scan') from exc
+        path = _SCANNER_FOLDER / request.filename
+        opened = os.fstat(source.fileno())
+
+        def verify_original() -> None:
+            current = path.stat(follow_symlinks=False)
+            if (
+                not os.path.samestat(opened, current)
+                or current.st_size != opened.st_size
+                or current.st_mtime_ns != opened.st_mtime_ns
+            ):
+                raise HTTPException(status_code=409, detail="The scanner file changed. Reload the list.")
+
+        verify_original()
+        if request.action == "archive":
+            try:
+                subprocess.run(
+                    ["rclone", "copyto", "--immutable", "--checksum", "--", str(path),
+                     f"{_SCANNER_ARCHIVE}/{request.filename}"],
+                    check=True, capture_output=True, text=True, timeout=300,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise HTTPException(
+                    status_code=502, detail="OneDrive archive transfer failed. The original remains in the scanner folder.",
+                ) from exc
+        verify_original()
+        path.unlink()
+    return {"status": "success"}
+
+
+@app.get("/api/projects/{pid}/scanner-files")
+def list_project_scanner_files(pid: str) -> list[str]:
+    """List supported files from the local scanner inbox."""
+    if not _local_features_enabled():
+        raise HTTPException(status_code=403, detail="Scanner import requires local mode")
+    get_project_store().get_project(pid)
+    return list_quick_scanner_files()
+
+
+@app.get("/api/scanner-files")
+def list_quick_scanner_files() -> list[str]:
+    if not _local_features_enabled():
+        raise HTTPException(status_code=403, detail="Scanner import requires local mode")
+    try:
+        return sorted(
+            path.name for path in _SCANNER_FOLDER.iterdir()
+            if path.suffix.lower() in ALLOWED_UPLOAD_EXTENSIONS
+            and not path.is_symlink() and path.is_file()
+        )
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail="Cannot read /srv/paperless/fotos") from exc
+
+
+@app.post("/api/projects/{pid}/scanner-files")
+def import_project_scanner_file(pid: str, filename: str, detect: bool = True):
+    """Import a single scanner original through the normal project pipeline."""
+    with _open_scanner_file(filename) as source:
+        return add_project_scans(pid, [UploadFile(file=source, filename=filename)], detect)
+
+
+@app.post("/api/scanner-files", response_model=UploadResponse)
+def import_quick_scanner_file(filename: str):
+    with _open_scanner_file(filename) as source:
+        return upload_file(UploadFile(file=source, filename=filename))
+
+
+@contextmanager
+def _open_scanner_file(filename: str):
+    if not _local_features_enabled():
+        raise HTTPException(status_code=403, detail="Scanner import requires local mode")
+    if (
+        filename != Path(filename).name
+        or "\\" in filename
+        or "\x00" in filename
+        or Path(filename).suffix.lower() not in ALLOWED_UPLOAD_EXTENSIONS
+    ):
+        raise HTTPException(status_code=400, detail="Invalid scan filename")
+
+    import stat
+
+    path = _SCANNER_FOLDER / filename
+    try:
+        # Open only regular files and refuse symlinks on the Raspberry Pi.
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with open(path, "rb", opener=lambda name, _: os.open(name, flags)) as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise HTTPException(status_code=400, detail="Expected a regular scan file")
+            yield source
+    except OSError as exc:
+        raise HTTPException(status_code=404, detail="Cannot open selected scan") from exc
+
+
 @app.get("/api/projects/{pid}/scans/{sid}/image")
 def get_project_scan_image(
     pid: str, sid: str, thumb: bool = False, preview: bool = False
@@ -1569,8 +1708,10 @@ def deliver_project(pid: str, request: ProjectDeliveryRequest):
     target = config.pop("target")
     use_saved_credentials = bool(config.pop("use_saved_credentials", False))
     remember_credentials = bool(config.pop("remember_credentials", False))
-    if target == "folder" and not _local_features_enabled():
-        raise HTTPException(status_code=403, detail="Local folder delivery is disabled")
+    if target == "folder":
+        if not _local_features_enabled():
+            raise HTTPException(status_code=403, detail="Local folder delivery is disabled")
+        config["destination"] = str(_configured_output_directory())
     required = DELIVERY_REQUIRED_FIELDS.get(target)
     if required is None:
         raise HTTPException(status_code=400, detail="Unknown delivery target")
