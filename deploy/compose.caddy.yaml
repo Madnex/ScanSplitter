@@ -1,0 +1,14 @@
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - "${SCANSPLITTER_CADDY_DIR:?Set SCANSPLITTER_CADDY_DIR}/Caddyfile:/etc/caddy/Caddyfile:ro"
+      - "${SCANSPLITTER_CADDY_DIR:?Set SCANSPLITTER_CADDY_DIR}/credentials:/etc/caddy/credentials:ro"
+      - caddy-data:/data
+
+volumes:
+  caddy-data:
+    external: true
+    name: scansplitter-caddy-data

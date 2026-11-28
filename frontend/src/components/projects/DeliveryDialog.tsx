@@ -203,7 +203,7 @@ export function DeliveryDialog({ project, onClose, showToast }: DeliveryDialogPr
         <div className="mt-3 grid gap-3">
           {target === "folder" && (
             <>
-              <p className="text-sm">Export to the server output folder.</p>
+              <p className="text-sm">Export all project crops by capture date for the OneDrive sync and copy their original scans to the OneDrive archive.</p>
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={overwrite} onChange={(event) => setOverwrite(event.target.checked)} />
                 Allow overwriting existing files in the destination

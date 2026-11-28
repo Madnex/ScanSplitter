@@ -1,6 +1,7 @@
 import { selectPage } from "@/lib/quickMode";
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { HelpCircle } from "lucide-react";
+import { LocalCleanup } from "@/components/LocalCleanup";
 import { ScannerOriginalActions } from "@/components/ScannerOriginalActions";
 import { FileUpload } from "@/components/FileUpload";
 import { FileTabs } from "@/components/FileTabs";
@@ -1003,6 +1004,7 @@ function App() {
             </div>
           </div>
           <div className="flex items-center gap-3">
+            <LocalCleanup showToast={showToast} />
             <div className="flex items-center rounded-md border p-0.5 bg-muted/50">
               <button
                 onClick={() => { if (window.dispatchEvent(new Event("scansplitter:navigate", { cancelable: true }))) setMode("quick"); }}

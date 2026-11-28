@@ -27,6 +27,7 @@ export interface ProjectBox {
   angle: number; // degrees
   filename?: string;
   caption?: string;
+  date_taken?: string;
   restoration?: ProjectRestorationOverrides;
 }
 

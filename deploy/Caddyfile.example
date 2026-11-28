@@ -1,0 +1,23 @@
+{
+    admin off
+    auto_https disable_redirects
+}
+
+https://192.168.0.53:8443 {
+    bind 192.168.0.53
+    tls internal
+    basic_auth {
+        import /etc/caddy/credentials/admin.accounts
+    }
+    reverse_proxy 127.0.0.1:8766
+}
+
+# Enable after the second ScanSplitter container is running.
+# https://192.168.0.53:8444 {
+#     bind 192.168.0.53
+#     tls internal
+#     basic_auth {
+#         import /etc/caddy/credentials/second.accounts
+#     }
+#     reverse_proxy 127.0.0.1:8767
+# }

@@ -15,7 +15,7 @@ export function ScannerOriginalActions({
 
   async function run(action: "archive" | "delete") {
     const message = action === "archive"
-      ? `Move "${filename}" to OneDrive → Fotos → Archiv?`
+      ? `Move "${filename}" to the configured OneDrive archive?`
       : `Permanently delete "${filename}" from the scanner folder?`;
     if (!window.confirm(message)) return;
 

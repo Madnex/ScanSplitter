@@ -25,7 +25,7 @@ import tempfile
 import threading
 import uuid
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -710,6 +710,8 @@ class ProjectStore:
         if box is None:
             raise HTTPException(status_code=404, detail="Photo box not found")
         metadata = {**scan.get("metadata", {}), **({"caption": box["caption"]} if box.get("caption") else {})}
+        if box.get("date_taken"):
+            metadata.update(date=box["date_taken"], date_precision="day", date_label=None)
         return _encode_image(self._render_crop(pid, scan, box, data["settings"]),
                              "png" if fmt == "png" else "jpg", data["settings"]["quality"], metadata, include_gps)
 
@@ -906,10 +908,26 @@ class ProjectStore:
                 write_watched_folder,
             )
 
+            snapshot = self._read(pid) if target == "folder" else None
+            sources: dict[str, str] = {}
+            if snapshot is not None:
+                pdir = self._project_dir(pid)
+                for scan in snapshot["scans"]:
+                    if not scan["boxes"]:
+                        continue
+                    source = scan.get("source_file")
+                    if not source or not (pdir / source).is_file():
+                        raise HTTPException(status_code=409, detail=f"Original missing for {scan['original_name']}")
+                    sources.setdefault(source, sanitize_name(scan["original_name"]))
+                if not sources:
+                    raise HTTPException(status_code=400, detail="Project has no crops to export")
+
             progress(5, "building export artifacts")
             payload = self._build_export_zip(
                 pid, settings["format"].lower(), settings["quality"], bool(config.get("include_gps")),
-                progress, cancelled, master_format, bool(organize_folders), manifest_format, artifact_path=new_artifact(),
+                progress, cancelled, master_format, bool(organize_folders), manifest_format,
+                artifact_path=new_artifact(), include_unapproved=target == "folder",
+                by_photo_date=target == "folder", project_data=snapshot,
             )
             progress(92, f"delivering to {target}")
             identity = {key: value for key, value in config.items() if key not in {"password", "api_key"}}
@@ -935,12 +953,36 @@ class ProjectStore:
                 with self._lock_for(f"delivery-{pid}-{journal_id}"):
                     journal = DeliveryJournal(self._project_dir(pid) / "deliveries" / f"{journal_id}.json", cancelled)
                     count = dispatch[target]()
+                    if target == "folder":
+                        self._archive_delivery_sources(pid, sources, config["archive_destination"], cancelled)
                     return {"target": target, "count": count, "resumed": journal.skipped}
             finally:
                 if isinstance(payload, Path):
                     payload.unlink(missing_ok=True)
 
         return submit_job("project-delivery", pid, worker).job_id
+
+    def _archive_delivery_sources(
+        self, pid: str, sources: dict[str, str], destination: str, cancelled: CancelCheck,
+    ) -> None:
+        import subprocess
+        from collections import Counter
+
+        names = Counter(name.casefold() for name in sources.values())
+        for source, filename in sources.items():
+            if cancelled():
+                raise JobCancelled
+            if names[filename.casefold()] > 1:
+                name = Path(filename)
+                filename = f"{name.stem}-{Path(source).stem}{name.suffix}"
+            try:
+                subprocess.run(
+                    ["rclone", "copyto", "--checksum", "--", str(self._project_dir(pid) / source),
+                     f"{destination.rstrip('/')}/{filename}"],
+                    check=True, capture_output=True, timeout=300,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise HTTPException(status_code=502, detail=f"Could not archive original: {filename}") from exc
 
     def submit_restoration_preview_job(self, pid: str, sid: str, box_id: str | None) -> str:
         """Build an ephemeral before/after JPEG for one crop."""
@@ -1002,12 +1044,14 @@ class ProjectStore:
         scan_ids: set[str] | None = None,
         include_unapproved: bool = False,
         artifact_path: Path | None = None,
+        by_photo_date: bool = False,
+        project_data: dict[str, Any] | None = None,
     ) -> bytes | Path:
         import zipfile
 
         from .jobs import JobCancelled
 
-        data = self._read(pid)
+        data = project_data if project_data is not None else self._read(pid)
         pdir = self._project_dir(pid)
         ext = "png" if out_format == "png" else "jpg"
 
@@ -1035,7 +1079,6 @@ class ProjectStore:
                 source_image = self._source_image(pid, scan)
                 stem = _sanitize_stem(scan["original_name"])
                 metadata = scan.get("metadata") or metadata_defaults()
-                folder = _metadata_folder(metadata) if organize_folders else ""
 
                 for photo_index, box in enumerate(scan["boxes"], 1):
                     if cancelled():
@@ -1043,6 +1086,13 @@ class ProjectStore:
                     crop_pil = self._render_crop(pid, scan, box, data["settings"], source_image)
 
                     crop_metadata = dict(metadata)
+                    capture = box.get("date_taken")
+                    if capture:
+                        crop_metadata.update(date=capture, date_precision="day", date_label=None)
+                    if by_photo_date:
+                        folder = f"{capture[:4]}/{capture[5:7]}" if capture else "unbekannt"
+                    else:
+                        folder = _metadata_folder(crop_metadata) if organize_folders else ""
                     if box.get("caption"):
                         crop_metadata["caption"] = box["caption"]
                     payload = _encode_image(
@@ -1080,14 +1130,18 @@ class ProjectStore:
                             "restoration": {**data["settings"], **box.get("restoration", {})},
                         })
 
+            manifest_stem = "digitization-manifest"
+            if by_photo_date and wants_manifest:
+                stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+                manifest_stem = f"{manifest_stem}-{stamp}-{uuid.uuid4().hex[:12]}"
             if manifest_format in {"json", "both"}:
-                zf.writestr("digitization-manifest.json", json.dumps(records, indent=2))
+                zf.writestr(f"{manifest_stem}.json", json.dumps(records, indent=2))
             if manifest_format in {"csv", "both"}:
                 csv_buffer = io.StringIO()
                 writer = csv.DictWriter(csv_buffer, fieldnames=["project_id", "scan_id", "box_id", "source", "output", "master", "sha256"])
                 writer.writeheader()
                 writer.writerows({key: record[key] for key in writer.fieldnames} for record in records)
-                zf.writestr("digitization-manifest.csv", csv_buffer.getvalue())
+                zf.writestr(f"{manifest_stem}.csv", csv_buffer.getvalue())
 
         return artifact_path if artifact_path else buffer.getvalue()
 
@@ -1158,6 +1212,14 @@ def _normalize_box(box: dict) -> dict:
                 )
             normalized_overrides["manual_rotation"] = int(manual_rotation)
         normalized["restoration"] = normalized_overrides
+    if box.get("date_taken") not in (None, ""):
+        try:
+            capture = date.fromisoformat(box["date_taken"])
+            if capture.isoformat() != box["date_taken"]:
+                raise ValueError
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="Photo date must be YYYY-MM-DD") from exc
+        normalized["date_taken"] = capture.isoformat()
     for field, limit in (("filename", 255), ("caption", 2000)):
         value = box.get(field)
         if value is not None and not isinstance(value, str):

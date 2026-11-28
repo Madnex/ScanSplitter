@@ -10,6 +10,8 @@ services:
       HOME: /data
       SCANSPLITTER_DATA_DIR: /data
       RCLONE_CONFIG: /rclone/rclone.conf
+      SCANSPLITTER_SCANNER_DIR: /scanner-inbox
+      SCANSPLITTER_ARCHIVE_DESTINATION: "${SCANSPLITTER_ARCHIVE_DESTINATION:-hans-onedrive:Fotos/Scans/Archiv}"
     command:
       - --host
       - "127.0.0.1"
@@ -19,8 +21,8 @@ services:
       - /output
     volumes:
       - type: bind
-        source: /srv/paperless/fotos
-        target: /srv/paperless/fotos
+        source: "${SCANSPLITTER_SCANNER_DIR:-/srv/paperless/fotos}"
+        target: /scanner-inbox
         bind:
           create_host_path: false
       - type: bind

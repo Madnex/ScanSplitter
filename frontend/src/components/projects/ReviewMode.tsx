@@ -36,13 +36,14 @@ function toProjectBox(box: BoundingBox, saved?: ProjectBox): ProjectBox {
     height: box.height,
     angle: box.angle,
     ...(saved?.filename ? { filename: saved.filename } : {}),
+    ...(saved?.date_taken ? { date_taken: saved.date_taken } : {}),
     ...(saved?.caption ? { caption: saved.caption } : {}),
     ...(saved?.restoration ? { restoration: saved.restoration } : {}),
   };
 }
 function mergeProjectBoxes(
   boxes: BoundingBox[],
-  photoDetails: Record<string, { filename: string; caption: string }>,
+  photoDetails: Record<string, { filename: string; caption: string; dateTaken: string }>,
   savedBoxes: ProjectBox[]
 ): ProjectBox[] {
   return boxes.map((box) => {
@@ -52,6 +53,7 @@ function mergeProjectBoxes(
     return {
       ...converted,
       ...(details.filename.trim() ? { filename: details.filename } : { filename: undefined }),
+      date_taken: details.dateTaken || undefined,
       ...(details.caption.trim() ? { caption: details.caption } : { caption: undefined }),
     };
   });
@@ -68,7 +70,7 @@ export function ReviewMode({ projectId, initialScanId, onBack, showToast }: Revi
   const currentScan = queue.currentScan;
 
   const [boxes, setBoxes] = useState<BoundingBox[]>([]);
-  const [photoDetails, setPhotoDetails] = useState<Record<string, { filename: string; caption: string }>>({});
+  const [photoDetails, setPhotoDetails] = useState<Record<string, { filename: string; caption: string; dateTaken: string }>>({});
   const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null);
   const savedBoxesRef = useRef<ProjectBox[]>([]);
   const savedRevisionRef = useRef<number | undefined>(undefined);
@@ -108,6 +110,7 @@ export function ReviewMode({ projectId, initialScanId, onBack, showToast }: Revi
     setPhotoDetails(Object.fromEntries(projectBoxes.map((box) => [box.id, {
       filename: box.filename ?? "",
       caption: box.caption ?? "",
+      dateTaken: box.date_taken ?? "",
     }])));
     setSelectedBoxId((current) => projectBoxes.some((box) => box.id === current) ? current : (projectBoxes[0]?.id ?? null));
   }, []);
@@ -179,13 +182,14 @@ export function ReviewMode({ projectId, initialScanId, onBack, showToast }: Revi
 
   const savePhotoDetails = useCallback(async (
     boxId: string,
-    details: { filename: string; caption: string }
+    details: { filename: string; caption: string; dateTaken: string }
   ): Promise<void> => {
     if (!currentScan) return;
     const current = currentProjectBoxes();
     const target = current.find((box) => box.id === boxId);
     if (!target) return;
     target.filename = details.filename.trim() || undefined;
+    target.date_taken = details.dateTaken || undefined;
     target.caption = details.caption.trim() || undefined;
     if (boxesEqual(current, savedBoxesRef.current)) return;
     if (savingRef.current) return;
@@ -570,7 +574,7 @@ export function ReviewMode({ projectId, initialScanId, onBack, showToast }: Revi
           ) : (
             <div className="space-y-3">
               {projectBoxes.map((box, index) => {
-                const details = photoDetails[box.id] ?? { filename: "", caption: "" };
+                const details = photoDetails[box.id] ?? { filename: "", caption: "", dateTaken: "" };
                 const version = projectCropPreviewVersion(box, cropPreviewRevision);
                 return (
                   <section
@@ -629,6 +633,16 @@ export function ReviewMode({ projectId, initialScanId, onBack, showToast }: Revi
                         placeholder={`${currentScan.original_name.replace(/\.[^.]+$/, "")}_${index + 1}`}
                         onChange={(event) => setPhotoDetails((current) => ({ ...current, [box.id]: { ...details, filename: event.target.value } }))}
                         onBlur={(event) => void savePhotoDetails(box.id, { ...details, filename: event.currentTarget.value })}
+                      />
+                    </label>
+                    <label className="mt-2 block text-xs font-medium">
+                      Capture date
+                      <input
+                        type="date"
+                        className="mt-1 h-8 w-full rounded border bg-background px-2 text-sm"
+                        value={details.dateTaken}
+                        onChange={(event) => setPhotoDetails((current) => ({ ...current, [box.id]: { ...details, dateTaken: event.target.value } }))}
+                        onBlur={(event) => void savePhotoDetails(box.id, { ...details, dateTaken: event.currentTarget.value })}
                       />
                     </label>
                     <label className="mt-2 block text-xs font-medium">

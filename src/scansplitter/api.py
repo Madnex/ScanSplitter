@@ -1468,8 +1468,10 @@ def add_project_scans(pid: str, files: list[UploadFile] = File(...), detect: boo
 
 
 
-_SCANNER_FOLDER = Path("/srv/paperless/fotos")
-_SCANNER_ARCHIVE = "hans-onedrive:Fotos/Scans/Archiv"
+_SCANNER_FOLDER = Path(os.environ.get("SCANSPLITTER_SCANNER_DIR", "/srv/paperless/fotos")).expanduser()
+_SCANNER_ARCHIVE = os.environ.get(
+    "SCANSPLITTER_ARCHIVE_DESTINATION", "hans-onedrive:Fotos/Scans/Archiv"
+).rstrip("/")
 
 
 def _configured_output_directory() -> Path:
@@ -1477,6 +1479,70 @@ def _configured_output_directory() -> Path:
     if not configured:
         raise HTTPException(status_code=503, detail="Start ScanSplitter with --output-directory")
     return Path(configured).expanduser().resolve()
+
+
+
+class CleanupFile(BaseModel):
+    area: Literal["inbox", "output"]
+    name: str
+    snapshot: str
+
+
+def _cleanup_roots():
+    if not _local_features_enabled():
+        raise HTTPException(status_code=403, detail="Cleanup requires local mode")
+    inbox = _SCANNER_FOLDER.resolve()
+    output = _configured_output_directory()
+    if inbox.is_relative_to(output) or output.is_relative_to(inbox):
+        raise HTTPException(status_code=400, detail="Scanner and output folders must be separate")
+    roots = {
+        "inbox": (inbox, ALLOWED_UPLOAD_EXTENSIONS),
+        "output": (output, {".jpg", ".jpeg", ".png", ".tif", ".tiff"}),
+    }
+    if not all(path.is_dir() for path, _ in roots.values()):
+        raise HTTPException(status_code=503, detail="Check the local scanner and output folders")
+    return roots
+
+
+@app.get("/api/local-cleanup")
+def preview_local_cleanup():
+    from .local_cleanup import local_file_snapshot
+
+    roots = _cleanup_roots()
+    matches: list[CleanupFile] = []
+    skipped = 0
+    for area, (root, extensions) in roots.items():
+        candidates = root.iterdir() if area == "inbox" else root.rglob("*")
+        for path in sorted(candidates):
+            if path.suffix.lower() not in extensions or path.is_symlink() or not path.is_file():
+                continue
+            relative = path.relative_to(root)
+            if snapshot := local_file_snapshot(root, relative):
+                matches.append(CleanupFile(area=area, name=relative.as_posix(), snapshot=snapshot))
+            else:
+                skipped += 1
+    return {"files": matches, "skipped": skipped,
+            "folders": {area: str(config[0]) for area, config in roots.items()}}
+
+
+@app.post("/api/local-cleanup")
+def apply_local_cleanup(files: list[CleanupFile]):
+    from .local_cleanup import local_file_snapshot
+
+    roots = _cleanup_roots()
+    deleted = 0
+    for item in files:
+        root, extensions = roots[item.area]
+        relative = Path(item.name)
+        if (
+            relative.is_absolute() or ".." in relative.parts or "\\" in item.name
+            or "\x00" in item.name or relative.suffix.lower() not in extensions
+            or (item.area == "inbox" and len(relative.parts) != 1) or not item.snapshot
+        ):
+            continue
+        if local_file_snapshot(root, relative, expected=item.snapshot):
+            deleted += 1
+    return {"deleted": deleted, "skipped": len(files) - deleted}
 
 
 class ScannerActionRequest(BaseModel):
@@ -1511,7 +1577,7 @@ def apply_scanner_action(request: ScannerActionRequest):
         if request.action == "archive":
             try:
                 subprocess.run(
-                    ["rclone", "copyto", "--immutable", "--checksum", "--", str(path),
+                    ["rclone", "copyto", "--checksum", "--", str(path),
                      f"{_SCANNER_ARCHIVE}/{request.filename}"],
                     check=True, capture_output=True, text=True, timeout=300,
                 )
@@ -1544,7 +1610,7 @@ def list_quick_scanner_files() -> list[str]:
             and not path.is_symlink() and path.is_file()
         )
     except OSError as exc:
-        raise HTTPException(status_code=503, detail="Cannot read /srv/paperless/fotos") from exc
+        raise HTTPException(status_code=503, detail="Cannot read the configured scanner folder") from exc
 
 
 @app.post("/api/projects/{pid}/scanner-files")
@@ -1712,6 +1778,7 @@ def deliver_project(pid: str, request: ProjectDeliveryRequest):
         if not _local_features_enabled():
             raise HTTPException(status_code=403, detail="Local folder delivery is disabled")
         config["destination"] = str(_configured_output_directory())
+        config["archive_destination"] = _SCANNER_ARCHIVE
     required = DELIVERY_REQUIRED_FIELDS.get(target)
     if required is None:
         raise HTTPException(status_code=400, detail="Unknown delivery target")
