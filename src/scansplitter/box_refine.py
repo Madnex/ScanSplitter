@@ -41,6 +41,7 @@ class RefineConfig:
     peak_ratio: float = 1.6  # chosen edge vs median gradient in the band
     guard_iou: float = 0.80  # keep the rough box if a refinement moves it further
     sam_margin: float = 0.05
+    drop_ghosts: bool = False
 
 
 def quad_to_rect(quad: list[list[float]]) -> RotatedRect:
@@ -124,4 +125,25 @@ def refine_rects(
         out = [_guarded(r, _snap_rect(gray_s, r, scale, cfg), cfg) for r in out]
     if cfg.tighten:
         out = [_guarded(r, _v7._tighten_rect(gray, r, scale), cfg) for r in out]
+    if cfg.drop_ghosts:
+        out = _drop_ghosts(image, gray, scale, out)
     return out
+
+
+def _drop_ghosts(
+    image: Image.Image, gray: np.ndarray, scale: float, rects: list[RotatedRect]
+) -> list[RotatedRect]:
+    """Drop prints seen through a translucent sleeve, relative to the sharp prints
+    on the same scan (v7's ghost rule)."""
+    width, height = image.size
+    g_scale = min(1.0, 1500 / max(width, height))
+    g1500 = np.asarray(image.convert("L").resize(
+        (max(1, round(width * g_scale)), max(1, round(height * g_scale))), Image.BILINEAR
+    )).astype(np.float32)
+    gray_e = cv2.GaussianBlur(gray, (0, 0), 0.7)
+    items = [
+        {"rect": r, "ghost": _v7._ghost_stats(g1500, r, g_scale),
+         "sharp": _v7._edge_sharpness(gray_e, r, scale)}
+        for r in rects
+    ]
+    return [a["rect"] for a in _v7._drop_ghosts(items)]

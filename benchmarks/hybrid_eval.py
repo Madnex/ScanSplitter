@@ -28,6 +28,7 @@ VARIANTS = {
     "tighten": RefineConfig(snap=False, tighten=True),
     "snap+tighten": RefineConfig(snap=True, tighten=True),
     "sam+snap+tighten": RefineConfig(sam=True, snap=True, tighten=True),
+    "snap+tighten+ghost": RefineConfig(snap=True, tighten=True, drop_ghosts=True),
 }
 
 
