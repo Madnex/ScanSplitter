@@ -1,6 +1,6 @@
 # LLM hybrid detector: Haiku finds, local code places edges
 
-Status: backend detection mode `llm-hybrid` (2026-12-02), not yet in the frontend.
+Status: shipped as detection mode `llm-hybrid` (backend, frontend, CLI), 2026-12-02.
 Branch `feat/detector-accuracy`. Code: `src/scansplitter/llm_hybrid.py`.
 
 ## Idea
@@ -99,6 +99,9 @@ cost about $1.50).
   Anthropic's docs disallow third-party apps routing requests through subscription
   credentials (Agent SDK) and leave driving the user's `claude` CLI unclear.
 - Done: scripted call measured, gate evaluated (above).
-- Open: frontend option for the mode and a settings field for the key; per-scan fallback
-  to v7 when the provider fails; a label-review UI flag for pages where the check call
-  changed the count.
+- Done: frontend option *AI · Most accurate* with a key panel; keys in the system
+  keychain (`PUT/DELETE /api/ai/key`, local mode only; `GET /api/ai/status` never returns
+  a key) or env vars (env wins); `scansplitter ai-key set|remove|status`;
+  `process --detection-mode llm-hybrid`.
+- Decided (Jan): no automatic fallback to v7 when the provider fails; the error is shown.
+- Open: a review flag for pages where the check call changed the count.

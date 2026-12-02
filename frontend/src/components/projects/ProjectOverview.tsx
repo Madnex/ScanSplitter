@@ -52,6 +52,7 @@ export function ProjectDetectorSelect({ value, disabled, onChange }: ProjectDete
         <option value="scansplitterv7">ScanSplitterv7</option>
         <option value="scansplitterv5">ScanSplitterv5</option>
         <option value="scansplitterv4">ScanSplitterv4</option>
+        <option value="llm-hybrid">AI · Claude Haiku (most accurate)</option>
         <option value="openrouter">Cloud AI · OpenRouter</option>
         <option value="album-splitter">Album Splitter</option>
         <option value="scansplitterv3">ScanSplitterv3</option>
@@ -63,7 +64,7 @@ export function ProjectDetectorSelect({ value, disabled, onChange }: ProjectDete
 export function ProjectCloudDisclosure() {
   return (
     <p role="note" className="mb-4 border-l-2 border-amber-500/50 pl-3 text-xs leading-relaxed text-muted-foreground">
-      Cloud AI sends each complete scan to OpenRouter and its model provider. Successful coordinate responses are cached locally to avoid repeat charges.
+      AI detection sends each complete scan to your AI provider (OpenRouter or Anthropic). Successful coordinate responses are cached locally to avoid repeat charges.
     </p>
   );
 }
@@ -328,7 +329,7 @@ export function ProjectOverview({ projectId, onBack, onReview, showToast }: Proj
 
       {scans.some(scan => scan.source_integrity === "legacy_derivative") && <p role="status" className="mb-3 rounded border p-3 text-sm">This project contains legacy imports. Only processed copies were retained. Re-import the original files for archival output; existing edits remain available.</p>}
       <p className="mb-3 text-xs text-muted-foreground">1. Upload scans → 2. Review each crop → 3. Export reviewed photos</p>
-      {project.settings.detection_mode === "openrouter" && <ProjectCloudDisclosure />}
+      {(project.settings.detection_mode === "openrouter" || project.settings.detection_mode === "llm-hybrid") && <ProjectCloudDisclosure />}
 
       {showRestoration && (
         <section className="mb-4 rounded-lg bg-muted/45 px-4 py-3" aria-labelledby="restoration-heading">

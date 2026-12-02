@@ -48,7 +48,7 @@ from .llm_detector import (
     OpenRouterDetectionError,
     detect_photos_openrouter,
 )
-from .llm_hybrid import HybridConfigurationError
+from .llm_hybrid import HybridConfigurationError, HybridDetectionError
 from .metadata import (
     create_metadata_exif,
     create_xmp_packet,
@@ -760,7 +760,7 @@ class ProjectStore:
                 regions = _detect(image, settings)
             except (OpenRouterConfigurationError, HybridConfigurationError) as exc:
                 raise HTTPException(status_code=503, detail=str(exc)) from exc
-            except OpenRouterDetectionError as exc:
+            except (OpenRouterDetectionError, HybridDetectionError) as exc:
                 raise HTTPException(status_code=502, detail=str(exc)) from exc
             boxes = [_region_to_box(r) for r in regions]
             progress(70, "checking crop geometry")

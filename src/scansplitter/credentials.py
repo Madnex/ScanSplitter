@@ -8,6 +8,7 @@ or returned to the frontend with secret fields intact.
 from __future__ import annotations
 
 import json
+import os
 from typing import Any
 
 import keyring
@@ -110,3 +111,77 @@ def public_delivery_credentials(target: str, config: dict[str, str]) -> dict[str
         "storage_available": True,
         **{key: value for key, value in config.items() if key not in secret_fields},
     }
+
+
+# ---- AI detection API keys -----------------------------------------------------------
+AI_SERVICE_NAME = "ScanSplitter AI"
+AI_PROVIDERS: dict[str, str] = {"openrouter": "OPENROUTER_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
+_PREFERRED = "preferred_provider"
+
+
+def _validate_provider(provider: str) -> None:
+    if provider not in AI_PROVIDERS:
+        raise ValueError("provider must be one of: " + ", ".join(AI_PROVIDERS))
+
+
+def save_ai_key(provider: str, api_key: str) -> None:
+    """Store an AI provider key in the system vault and make that provider preferred."""
+    _validate_provider(provider)
+    api_key = api_key.strip()
+    if not api_key or len(api_key) > 512 or any(c.isspace() for c in api_key):
+        raise ValueError("Enter a valid API key")
+    _ensure_available()
+    try:
+        keyring.set_password(AI_SERVICE_NAME, provider, api_key)
+        keyring.set_password(AI_SERVICE_NAME, _PREFERRED, provider)
+    except (KeyringError, RuntimeError) as exc:
+        raise CredentialStoreError("The system credential store is unavailable") from exc
+
+
+def _stored(name: str) -> str | None:
+    try:
+        _ensure_available()
+        return keyring.get_password(AI_SERVICE_NAME, name)
+    except (CredentialStoreError, KeyringError, RuntimeError):
+        return None
+
+
+def delete_ai_key(provider: str) -> bool:
+    """Forget a stored AI key; returns whether one existed."""
+    _validate_provider(provider)
+    if _stored(provider) is None:
+        return False
+    try:
+        keyring.delete_password(AI_SERVICE_NAME, provider)
+    except PasswordDeleteError as exc:
+        raise CredentialStoreError("The stored API key could not be removed") from exc
+    except (KeyringError, RuntimeError) as exc:
+        raise CredentialStoreError("The system credential store is unavailable") from exc
+    return True
+
+
+def ai_key(provider: str) -> tuple[str | None, str | None]:
+    """(key, source) for a provider. The environment variable wins over the vault;
+    source is "env", "keychain" or None. Never raises when the vault is unavailable."""
+    _validate_provider(provider)
+    env = os.environ.get(AI_PROVIDERS[provider], "").strip()
+    if env:
+        return env, "env"
+    stored = (_stored(provider) or "").strip()
+    return (stored, "keychain") if stored else (None, None)
+
+
+def preferred_ai_provider() -> str | None:
+    """Provider to use when no explicit choice is made: SCANSPLITTER_HYBRID_PROVIDER, else
+    the provider whose key was saved last (if still configured), else any configured one
+    (Anthropic first)."""
+    explicit = os.environ.get("SCANSPLITTER_HYBRID_PROVIDER", "").strip()
+    if explicit:
+        return explicit
+    preferred = _stored(_PREFERRED)
+    if preferred in AI_PROVIDERS and ai_key(preferred)[0]:
+        return preferred
+    for provider in ("anthropic", "openrouter"):
+        if ai_key(provider)[0]:
+            return provider
+    return None

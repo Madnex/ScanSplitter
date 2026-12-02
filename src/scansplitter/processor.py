@@ -62,6 +62,7 @@ def process_image(
         "scansplitterv5",
         "scansplitterv7",
         "album-splitter",
+        "llm-hybrid",
     ] = "scansplitterv7",
     album_layout: AlbumLayout = "auto",
 ) -> list[ProcessedImage]:
@@ -129,6 +130,7 @@ def process_file(
         "scansplitterv5",
         "scansplitterv7",
         "album-splitter",
+        "llm-hybrid",
     ] = "scansplitterv7",
     album_layout: AlbumLayout = "auto",
 ) -> list[ProcessedImage]:

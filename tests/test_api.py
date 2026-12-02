@@ -563,7 +563,7 @@ def test_detect_openrouter_without_server_key_returns_service_unavailable(monkey
     )
 
     assert response.status_code == 503
-    assert response.json()["detail"] == "OPENROUTER_API_KEY is not configured"
+    assert response.json()["detail"] == "No OpenRouter API key: add one in the detection settings or set OPENROUTER_API_KEY"
 
 
 def test_album_detector_receives_page_layout(monkeypatch):

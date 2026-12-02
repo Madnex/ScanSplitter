@@ -90,7 +90,9 @@ class OpenRouterConfigurationError(OpenRouterDetectionError):
 
 def is_openrouter_configured() -> bool:
     """Return whether the server has an OpenRouter API key."""
-    return bool(os.environ.get("OPENROUTER_API_KEY", "").strip())
+    from .credentials import ai_key
+
+    return ai_key("openrouter")[0] is not None
 
 
 def openrouter_model() -> str:
@@ -388,9 +390,12 @@ def detect_photos_openrouter(
     use_cache: bool | None = None,
 ) -> list[DetectedRegion]:
     """Ask an OpenRouter vision model for rotated photo bounding boxes."""
-    resolved_key = (api_key or os.environ.get("OPENROUTER_API_KEY", "")).strip()
+    from .credentials import ai_key
+
+    resolved_key = (api_key or ai_key("openrouter")[0] or "").strip()
     if not resolved_key:
-        raise OpenRouterConfigurationError("OPENROUTER_API_KEY is not configured")
+        raise OpenRouterConfigurationError(
+            "No OpenRouter API key: add one in the detection settings or set OPENROUTER_API_KEY")
     resolved_model = model or openrouter_model()
     prepared_image = _image_bytes(image)
     cache_enabled = _cache_enabled() if use_cache is None else use_cache

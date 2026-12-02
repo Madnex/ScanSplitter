@@ -7,6 +7,7 @@ import socket
 import sys
 from pathlib import Path
 
+from .llm_hybrid import HybridDetectionError
 from .processor import process_file
 
 
@@ -128,9 +129,11 @@ def main():
     )
     process_parser.add_argument(
         "--detection-mode",
-        choices=["scansplitterv7", "scansplitterv5", "scansplitterv4", "scansplitterv3", "album-splitter"],
+        choices=["scansplitterv7", "scansplitterv5", "scansplitterv4", "scansplitterv3", "album-splitter",
+                 "llm-hybrid"],
         default="scansplitterv7",
-        help="Detection mode: scansplitterv7 (default), v5, v4, v3, or album-splitter",
+        help="Detection mode: scansplitterv7 (default), v5, v4, v3, album-splitter, or llm-hybrid "
+             "(AI: most accurate; sends each scan to OpenRouter or Anthropic, needs `scansplitter ai-key set`)",
     )
     process_parser.add_argument(
         "--album-layout",
@@ -138,6 +141,15 @@ def main():
         default="auto",
         help="Album Splitter layout: auto, one physical page, or split spread",
     )
+
+    ai_parser = subparsers.add_parser(
+        "ai-key", help="Manage the API key for AI detection (stored in the system keychain)")
+    ai_sub = ai_parser.add_subparsers(dest="ai_command", required=True)
+    ai_set = ai_sub.add_parser("set", help="Save a key (prompted without echo)")
+    ai_set.add_argument("provider", choices=["openrouter", "anthropic"])
+    ai_rm = ai_sub.add_parser("remove", help="Forget a saved key")
+    ai_rm.add_argument("provider", choices=["openrouter", "anthropic"])
+    ai_sub.add_parser("status", help="Show which keys are configured")
 
     from .datasets import cli as datasets_cli
 
@@ -194,8 +206,37 @@ def main():
     elif args.command == "process":
         process_files_cli(args)
 
+    elif args.command == "ai-key":
+        raise SystemExit(ai_key_cli(args))
+
     elif args.command == "datasets":
         raise SystemExit(datasets_cli.run(args))
+
+
+def ai_key_cli(args) -> int:
+    """Set, remove or show AI detection keys. Keys are never printed."""
+    import getpass
+
+    from . import credentials
+
+    try:
+        if args.ai_command == "set":
+            key = getpass.getpass(f"{args.provider} API key (input hidden): ")
+            credentials.save_ai_key(args.provider, key)
+            print(f"Saved the {args.provider} key in the system keychain.")
+        elif args.ai_command == "remove":
+            removed = credentials.delete_ai_key(args.provider)
+            print(f"Removed the {args.provider} key." if removed else f"No saved {args.provider} key.")
+    except (ValueError, credentials.CredentialStoreError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    for provider, env_var in credentials.AI_PROVIDERS.items():
+        source = credentials.ai_key(provider)[1]
+        where = {"env": f"from {env_var}", "keychain": "from the system keychain"}.get(source, "not set")
+        print(f"  {provider:10} {where}")
+    active = credentials.preferred_ai_provider()
+    print(f"AI detection uses: {active or 'nothing (no key configured)'}")
+    return 0
 
 
 def process_files_cli(args):
@@ -215,15 +256,19 @@ def process_files_cli(args):
     for file_path in args.files:
         print(f"Processing: {file_path}")
 
-        results = process_file(
-            file_path,
-            auto_rotate_enabled=not args.no_rotate,
-            edge_cleanup_mode=args.edge_cleanup_mode,
-            min_area_ratio=args.min_area / 100,
-            max_area_ratio=args.max_area / 100,
-            detection_mode=args.detection_mode,
-            album_layout=args.album_layout,
-        )
+        try:
+            results = process_file(
+                file_path,
+                auto_rotate_enabled=not args.no_rotate,
+                edge_cleanup_mode=args.edge_cleanup_mode,
+                min_area_ratio=args.min_area / 100,
+                max_area_ratio=args.max_area / 100,
+                detection_mode=args.detection_mode,
+                album_layout=args.album_layout,
+            )
+        except HybridDetectionError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            sys.exit(1)
 
         print(f"  Found {len(results)} {item_label}(s)")
 

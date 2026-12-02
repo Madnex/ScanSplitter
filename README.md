@@ -29,13 +29,16 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 
 **Run ScanSplitter** (no clone needed):
 ```bash
-uvx scansplitter api
+uvx --python 3.14 scansplitter api
 ```
+
+(`--python 3.14` matters only if your default Python is 3.15, which the ONNX runtime
+does not support yet; uv downloads 3.14 if needed.)
 
 Opens at http://localhost:8000 - drag & drop your scans and export cropped photos.
 If port 8000 is already in use, pick another:
 ```bash
-uvx scansplitter api --port 8001
+uvx --python 3.14 scansplitter api --port 8001
 ```
 
 ## Features
@@ -57,27 +60,37 @@ uvx scansplitter api --port 8001
 - **ScanSplitterv5**: Combines conservative v3/MobileSAM anchors with color-independent texture and frame passes. Agreeing texture rectangles tighten crops, multiple texture islands split merged page proposals, closed frames recover pale photographs, and tightly prompted segmentation verifies candidates near scan edges. Conflicting evidence falls back to the conservative anchor.
 - **ScanSplitterv4**: The previous tightly prompted MobileSAM detector, retained for comparisons and existing saved projects.
 - **ScanSplitterv3**: A model-free, background-aware OpenCV detector for album pages and low-contrast scans. It models paper/platen colors in Lab space, finds dense non-background regions, separates touching prints at narrow gutters, and snaps boxes to long physical edges.
-- **OpenRouter LLM (experimental)**: Sends a resized copy of the complete scan to a configurable OpenRouter vision model and asks for four corners around every inner photographic image. Select it in the Quick or Project detection menu. This mode is not local: the scan is uploaded to OpenRouter and the selected model provider.
+- **AI · Claude Haiku (`llm-hybrid`, most accurate)**: Sends the scan, with a coordinate grid drawn on it, to Claude Haiku 5.5, which returns the corners of every print and then checks its own boxes once. Each edge is then moved onto the real print edge on your computer. On the held-out test set it reaches a box quality of 0.94 (v7: 0.57). It handles dense grids of small portraits, oval mats, dark pages and clippings, and it skips prints that only show through tissue interleaves. It costs about **$0.0015 per scan** (1,000 scans ≈ $1.50), billed by your provider. This mode is not local: each complete scan is uploaded to the provider. Spec: `docs/specs/llm-hybrid-detector.md`.
+- **Cloud AI · OpenRouter (experimental)**: The older single-pass vision-model detector (`OPENROUTER_MODEL`, default `google/gemini-3.7-flash`), without local edge refinement. It also uploads the complete scan.
 
-To enable the experimental detector, copy the example environment file and add
-your key:
+### Setting up AI detection
 
-```bash
-cp .env.example .env
-# edit .env
-./scripts/openrouter.py serve
-```
+You need your own API key from [OpenRouter](https://openrouter.ai/settings/keys) (one
+key for many models) or from [Anthropic](https://platform.claude.com/settings/keys).
+Add the key in one of three ways:
 
-`OPENROUTER_MODEL` is optional and defaults to `google/gemini-3.7-flash`.
-The `.env` file is ignored by git, and the key is never sent to or stored by
-the frontend. Successful responses are cached under
-`~/.scansplitter/llm-cache/` (or `SCANSPLITTER_DATA_DIR`) so re-detecting the
-same scan with the same model does not incur another request. The cache stores
-only model JSON coordinates, not scan images or API keys. Set
-`SCANSPLITTER_LLM_CACHE=0` to force fresh requests, or
-`SCANSPLITTER_LLM_CACHE_DIR` to choose another cache directory. Run
-`./scripts/openrouter.py report` to evaluate the OpenRouter model against all
-ten ScanSplitter benchmark fixtures.
+1. **In the app**: choose *Detection → AI · Most accurate* and paste the key into the
+   field that appears. ScanSplitter stores it in your system keychain (macOS Keychain,
+   Windows Credential Manager or Secret Service on Linux). It is never sent back to the browser.
+2. **On the command line**: `scansplitter ai-key set openrouter` (or `anthropic`) asks
+   for the key without echoing it. `scansplitter ai-key status` shows what is configured,
+   and `scansplitter ai-key remove openrouter` forgets the key.
+3. **As an environment variable**: set `OPENROUTER_API_KEY` or `ANTHROPIC_API_KEY`.
+   This takes precedence over the keychain. Use it on servers: when ScanSplitter
+   is bound to a non-local address, keys cannot be changed from the browser.
+
+If both providers have a key, the one saved last is used. You can override this with
+`SCANSPLITTER_HYBRID_PROVIDER=openrouter|anthropic`, and choose another model with
+`SCANSPLITTER_HYBRID_MODEL`.
+To use AI detection from the command line, run
+`scansplitter process scans/*.jpg -o out/ --detection-mode llm-hybrid`.
+
+Successful responses are cached under `~/.scansplitter/llm-cache/` (or under
+`SCANSPLITTER_DATA_DIR`), so detecting the same scan again costs nothing. The cache
+stores only the model's JSON coordinates, never scan images or API keys. Set
+`SCANSPLITTER_LLM_CACHE=0` to force fresh requests, or set `SCANSPLITTER_LLM_CACHE_DIR`
+to choose another cache directory. When developing from a clone, you can also put the
+keys in `.env` (see `.env.example`) and start the app with `./scripts/openrouter.py serve`.
 
 ### Whole album pages
 
@@ -99,7 +112,7 @@ Model-backed features download their weights on first use (MobileSAM totals abou
 
 No installation needed - just run:
 ```bash
-uvx scansplitter api
+uvx --python 3.14 scansplitter api
 ```
 
 ### Option 2: Install with pipx
@@ -124,7 +137,7 @@ uv run scansplitter api
 
 ```bash
 scansplitter api
-# or: uvx scansplitter api
+# or: uvx --python 3.14 scansplitter api
 ```
 
 Opens at http://localhost:8000 with:

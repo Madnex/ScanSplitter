@@ -430,7 +430,7 @@ def test_project_openrouter_missing_key_preserves_structured_job_error(monkeypat
 
     assert job["status"] == "failed"
     assert job["error_status"] == 503
-    assert job["error_detail"] == "OPENROUTER_API_KEY is not configured"
+    assert job["error_detail"] == "No OpenRouter API key: add one in the detection settings or set OPENROUTER_API_KEY"
     scan = client.get(f"/api/projects/{pid}").json()["scans"][0]
     assert scan["status"] == "failed"
 

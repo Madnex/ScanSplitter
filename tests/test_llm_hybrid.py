@@ -116,3 +116,35 @@ def test_check_pass_replaces_first_answer(monkeypatch, tmp_path):
     assert out["usage"] == {"input_tokens": 20, "output_tokens": 4}
     # the first answer is shared with the single-call mode through the cache
     assert len(lh.ask_model(image, lh.HybridConfig(check=False))["quads"]) == 2 and len(seen) == 2
+
+
+def test_keychain_key_is_used_and_env_wins(memory_keyring, monkeypatch):
+    from scansplitter import credentials
+
+    assert credentials.preferred_ai_provider() is None
+    credentials.save_ai_key("openrouter", "sk-or-stored")
+    assert lh.resolve_provider(lh.HybridConfig()) == ("openrouter", lh.DEFAULT_OPENROUTER_MODEL, "sk-or-stored")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-env")
+    assert credentials.ai_key("openrouter") == ("sk-or-env", "env")
+    credentials.save_ai_key("anthropic", "sk-ant-stored")
+    assert lh.resolve_provider(lh.HybridConfig())[0] == "anthropic"  # saved last = preferred
+    assert credentials.delete_ai_key("anthropic") is True
+    assert lh.resolve_provider(lh.HybridConfig())[0] == "openrouter"
+
+
+def test_ai_key_endpoints_never_return_the_key(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from scansplitter.api import app
+
+    client = TestClient(app)
+    assert client.get("/api/ai/status").json()["configured"] is False
+    res = client.put("/api/ai/key", json={"provider": "openrouter", "api_key": "sk-or-secret"})
+    assert res.status_code == 200 and "sk-or-secret" not in res.text
+    body = res.json()
+    assert body["configured"] and body["active_provider"] == "openrouter"
+    assert body["providers"]["openrouter"]["source"] == "keychain"
+    assert client.put("/api/ai/key", json={"provider": "x", "api_key": "k"}).status_code == 422
+    assert client.delete("/api/ai/key/openrouter").json()["configured"] is False
+    monkeypatch.setenv("SCANSPLITTER_LOCAL_MODE", "0")
+    assert client.put("/api/ai/key", json={"provider": "openrouter", "api_key": "k"}).status_code == 403

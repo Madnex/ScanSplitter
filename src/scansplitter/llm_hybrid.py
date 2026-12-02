@@ -7,9 +7,12 @@ edge, then inner-edge tightening), without any further network call.
 
 Providers:
 
-- ``anthropic``: the Anthropic Messages API with the user's own API key
-  (``ANTHROPIC_API_KEY``). Default model ``claude-haiku-5-5``.
-- ``openrouter``: OpenRouter chat completions (``OPENROUTER_API_KEY``).
+- ``anthropic``: the Anthropic Messages API with the user's own API key.
+  Default model ``claude-haiku-5-5``.
+- ``openrouter``: OpenRouter chat completions. Default model ``anthropic/claude-haiku-5.5``.
+
+Keys come from ``OPENROUTER_API_KEY`` / ``ANTHROPIC_API_KEY`` or the system keychain
+(``credentials.save_ai_key``: settings UI or ``scansplitter ai-key set``).
 
 Responses are cached on disk (same cache directory as ``llm_detector``), keyed by the
 request identity and the image bytes, so re-running a scan costs nothing.
@@ -130,7 +133,7 @@ class HybridConfigurationError(HybridDetectionError):
 
 @dataclass(frozen=True)
 class HybridConfig:
-    provider: str = ""  # "" = anthropic if ANTHROPIC_API_KEY is set, else openrouter
+    provider: str = ""  # "" = credentials.preferred_ai_provider()
     model: str = ""  # "" = provider default (or SCANSPLITTER_HYBRID_MODEL)
     effort: str = "medium"  # reasoning effort (Anthropic effort / OpenRouter reasoning.effort)
     max_side: int = GRID_MAX_SIDE
@@ -196,17 +199,23 @@ def overview_png(image: Image.Image, max_side: int = GRID_MAX_SIDE,
 
 
 # ---- provider calls ----------------------------------------------------------------
+NO_KEY_MESSAGE = ("AI detection needs an API key. Add an OpenRouter or Anthropic key in the "
+                  "detection settings, run `scansplitter ai-key set`, or set OPENROUTER_API_KEY "
+                  "or ANTHROPIC_API_KEY.")
+
+
 def resolve_provider(cfg: HybridConfig) -> tuple[str, str, str]:
-    """(provider, model, api_key)."""
-    provider = cfg.provider or os.environ.get("SCANSPLITTER_HYBRID_PROVIDER", "").strip()
+    """(provider, model, api_key). Keys come from the environment or the system keychain."""
+    from . import credentials
+
+    provider = cfg.provider or credentials.preferred_ai_provider()
     if not provider:
-        provider = "anthropic" if os.environ.get("ANTHROPIC_API_KEY", "").strip() else "openrouter"
-    if provider not in ("anthropic", "openrouter"):
+        raise HybridConfigurationError(NO_KEY_MESSAGE)
+    if provider not in credentials.AI_PROVIDERS:
         raise HybridConfigurationError(f"unknown provider {provider!r}")
-    env_key = "ANTHROPIC_API_KEY" if provider == "anthropic" else "OPENROUTER_API_KEY"
-    key = os.environ.get(env_key, "").strip()
+    key, _ = credentials.ai_key(provider)
     if not key:
-        raise HybridConfigurationError(f"{env_key} is not configured")
+        raise HybridConfigurationError(NO_KEY_MESSAGE)
     default = DEFAULT_ANTHROPIC_MODEL if provider == "anthropic" else DEFAULT_OPENROUTER_MODEL
     model = cfg.model or os.environ.get("SCANSPLITTER_HYBRID_MODEL", "").strip() or default
     return provider, model, key

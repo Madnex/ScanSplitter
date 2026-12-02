@@ -27,7 +27,7 @@ describe("ProjectCloudDisclosure", () => {
     const html = renderToStaticMarkup(<ProjectCloudDisclosure />);
 
     expect(html).toContain('role="note"');
-    expect(html).toContain("sends each complete scan to OpenRouter");
+    expect(html).toContain("sends each complete scan to your AI provider (OpenRouter or Anthropic)");
     expect(html).toContain("cached locally to avoid repeat charges");
   });
 });

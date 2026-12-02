@@ -100,6 +100,8 @@ export function SettingsPanel({
               ? "Detecting..."
               : isAlbumMode
               ? "Detect album pages"
+              : settings.detectionMode === "llm-hybrid"
+              ? "Detect photos with AI"
               : isCloudMode
               ? "Detect photos with Cloud AI"
               : "Detect photos locally"}

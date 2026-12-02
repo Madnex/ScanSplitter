@@ -1666,6 +1666,66 @@ def delete_delivery_credentials(target: str):
     return {"target": target, "deleted": deleted}
 
 
+class AiKeyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider: Literal["openrouter", "anthropic"]
+    api_key: str = Field(min_length=1, max_length=512)
+
+
+def _ai_status() -> dict:
+    from .llm_hybrid import HybridConfig, HybridConfigurationError, resolve_provider
+
+    providers = {}
+    for provider in credentials.AI_PROVIDERS:
+        _, source = credentials.ai_key(provider)
+        providers[provider] = {"configured": source is not None, "source": source,
+                               "env_var": credentials.AI_PROVIDERS[provider]}
+    try:
+        active, model, _ = resolve_provider(HybridConfig())
+    except HybridConfigurationError:
+        active, model = None, None
+    try:
+        credentials._ensure_available()
+        storage = True
+    except credentials.CredentialStoreError:
+        storage = False
+    return {"configured": active is not None, "active_provider": active, "model": model,
+            "providers": providers, "storage_available": storage,
+            "can_edit": _local_features_enabled() and storage}
+
+
+@app.get("/api/ai/status")
+def get_ai_status():
+    """Which AI detection keys are configured (never the keys themselves)."""
+    return _ai_status()
+
+
+@app.put("/api/ai/key")
+def put_ai_key(request: AiKeyRequest):
+    """Save an AI provider key in the host's system keychain (local mode only)."""
+    if not _local_features_enabled():
+        raise HTTPException(status_code=403, detail="API keys can only be saved in local mode; set them as environment variables on the server")
+    try:
+        credentials.save_ai_key(request.provider, request.api_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except credentials.CredentialStoreError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return _ai_status()
+
+
+@app.delete("/api/ai/key/{provider}")
+def delete_ai_key(provider: Literal["openrouter", "anthropic"]):
+    """Forget a stored AI provider key (local mode only)."""
+    if not _local_features_enabled():
+        raise HTTPException(status_code=403, detail="API keys can only be changed in local mode")
+    try:
+        credentials.delete_ai_key(provider)
+    except credentials.CredentialStoreError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return _ai_status()
+
+
 @app.post("/api/projects/{pid}/scans/{sid}/restoration-preview", status_code=202)
 def preview_project_restoration(pid: str, sid: str, request: RestorationPreviewRequest):
     """Generate an ephemeral side-by-side restoration preview in a background job."""

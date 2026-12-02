@@ -816,3 +816,36 @@ export async function previewProjectRestoration(
   if (!response.ok) throw new Error("Failed to load restoration preview");
   return { imageUrl: URL.createObjectURL(await response.blob()), detail: result.detail };
 }
+
+export type AiProvider = "openrouter" | "anthropic";
+
+export interface AiStatus {
+  configured: boolean;
+  active_provider: AiProvider | null;
+  model: string | null;
+  providers: Record<AiProvider, { configured: boolean; source: "env" | "keychain" | null; env_var: string }>;
+  storage_available: boolean;
+  can_edit: boolean;
+}
+
+export async function getAiStatus(): Promise<AiStatus> {
+  const response = await fetch(`${API_BASE}/ai/status`);
+  if (!response.ok) await throwForResponse(response, "Failed to load AI detection status");
+  return response.json();
+}
+
+export async function saveAiKey(provider: AiProvider, apiKey: string): Promise<AiStatus> {
+  const response = await fetch(`${API_BASE}/ai/key`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ provider, api_key: apiKey }),
+  });
+  if (!response.ok) await throwForResponse(response, "Failed to save the API key");
+  return response.json();
+}
+
+export async function removeAiKey(provider: AiProvider): Promise<AiStatus> {
+  const response = await fetch(`${API_BASE}/ai/key/${provider}`, { method: "DELETE" });
+  if (!response.ok) await throwForResponse(response, "Failed to remove the API key");
+  return response.json();
+}
