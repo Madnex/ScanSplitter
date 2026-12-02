@@ -36,9 +36,9 @@ def test_parse_quads_rejects_invalid_json():
 def test_overview_png_has_grid_size():
     import cv2
 
-    png = lh.overview_png(_page(), max_side=600)
+    png, scale, shown = lh.overview_png(_page(), max_side=600)
     img = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
-    assert max(img.shape[:2]) == 600
+    assert img.shape[:2] == (450, 600) and shown == (600, 450) and scale == 0.5
 
 
 def test_provider_resolution(monkeypatch):
@@ -54,13 +54,15 @@ def test_provider_resolution(monkeypatch):
 
 
 def test_detect_refines_rough_boxes_and_caches(monkeypatch, tmp_path):
+    """The model answers in the shown image's pixels; boxes come back in original pixels."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
     monkeypatch.setenv("SCANSPLITTER_LLM_CACHE_DIR", str(tmp_path))
     monkeypatch.delenv("SCANSPLITTER_HYBRID_PROVIDER", raising=False)
     calls = []
 
-    def fake_call(png, size, model, key, cfg):
+    def fake_call(turns, model, key, cfg):
         calls.append(model)
+        assert "1200 x 900" in turns[0]["text"]  # below max_side: shown at full size
         # rough boxes, each side 8-15 px off the true print edge
         text = _answer([[[92, 110], [510, 110], [510, 390], [92, 390]],
                         [[660, 440], [1040, 440], [1040, 810], [660, 810]]])
@@ -74,5 +76,43 @@ def test_detect_refines_rough_boxes_and_caches(monkeypatch, tmp_path):
     w, h = sorted(first.size, reverse=True)
     assert abs(first.center[0] - 300) < 4 and abs(first.center[1] - 250) < 4
     assert abs(w - 400) < 8 and abs(h - 300) < 8
+    assert len(calls) == 2  # first answer + check call (the fake confirms the same boxes)
     lh.detect_photos_llm_hybrid(image)
-    assert len(calls) == 1  # second run served from the cache
+    assert len(calls) == 2  # second run served from the cache
+
+
+def test_large_scan_answers_are_scaled_back(monkeypatch, tmp_path):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    monkeypatch.setenv("SCANSPLITTER_LLM_CACHE_DIR", str(tmp_path))
+    monkeypatch.delenv("SCANSPLITTER_HYBRID_PROVIDER", raising=False)
+
+    def fake_call(turns, model, key, cfg):
+        assert "1500 x 1125" in turns[0]["text"]
+        return {"text": _answer([[[150, 150], [600, 150], [600, 450], [150, 450]]]), "seconds": 0.0}
+
+    monkeypatch.setattr(lh, "_call_anthropic", fake_call)
+    quads = lh.ask_model(Image.new("RGB", (3000, 2250)), lh.HybridConfig())["quads"]
+    assert quads == [[[300.0, 300.0], [1200.0, 300.0], [1200.0, 900.0], [300.0, 900.0]]]
+
+
+def test_check_pass_replaces_first_answer(monkeypatch, tmp_path):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    monkeypatch.setenv("SCANSPLITTER_LLM_CACHE_DIR", str(tmp_path))
+    monkeypatch.delenv("SCANSPLITTER_HYBRID_PROVIDER", raising=False)
+    first = _answer([[[10, 10], [50, 10], [50, 50], [10, 50]], [[60, 60], [90, 60], [90, 90], [60, 90]]])
+    second = _answer([[[12, 12], [50, 12], [50, 50], [12, 50]]])
+    seen = []
+
+    def fake_call(turns, model, key, cfg):
+        seen.append([t["role"] for t in turns])
+        text = first if len(turns) == 1 else second
+        return {"text": text, "usage": {"input_tokens": 10, "output_tokens": 2}, "seconds": 1.0}
+
+    monkeypatch.setattr(lh, "_call_anthropic", fake_call)
+    image = Image.new("RGB", (100, 100))
+    out = lh.ask_model(image, lh.HybridConfig(check=True))
+    assert seen == [["user"], ["user", "assistant", "user"]]
+    assert len(out["first_quads"]) == 2 and len(out["quads"]) == 1
+    assert out["usage"] == {"input_tokens": 20, "output_tokens": 4}
+    # the first answer is shared with the single-call mode through the cache
+    assert len(lh.ask_model(image, lh.HybridConfig(check=False))["quads"]) == 2 and len(seen) == 2

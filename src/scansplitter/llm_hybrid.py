@@ -38,7 +38,7 @@ from .box_refine import RefineConfig, refine_rects
 from .detector import DetectedRegion
 from .llm_detector import OPENROUTER_ENDPOINT, _cache_dir, _cache_enabled, _retry_delay
 
-_CACHE_VERSION = 1
+_CACHE_VERSION = 2
 GRID_MAX_SIDE = 1500
 DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5"
 DEFAULT_OPENROUTER_MODEL = "anthropic/claude-haiku-5.5"
@@ -49,9 +49,9 @@ your job is mainly to FIND every print and give corners that are roughly right (
 about 2% of the print's size). Missing a print, or merging two prints into one box, is
 far worse than a corner being a few pixels off.
 
-The image shows the whole scan with a yellow grid. The red numbers are ORIGINAL pixel
-coordinates: x is labelled along the top and bottom, y along the left and right. Give
-every corner in these original coordinates (read them off the grid labels and
+The image shows the whole scan with a yellow grid. The red numbers are pixel
+coordinates of this image: x is labelled along the top and bottom, y along the left and
+right. Give every corner in these pixel coordinates (read them off the grid labels and
 interpolate between grid lines), in the order top-left, top-right, bottom-right,
 bottom-left.
 
@@ -82,7 +82,12 @@ Target definition (follow exactly):
 Count the prints first, then give a box for every print. If there are none, return an
 empty list."""
 
-USER_PROMPT = "Scan size: {width} x {height} pixels. Find every photographic print."
+USER_PROMPT = "Image size: {width} x {height} pixels. Find every photographic print."
+CHECK_PROMPT = """This is the same image with your boxes drawn in magenta and numbered. Check them:
+every print has exactly one box; no box spans two prints; no box covers something that is
+not a print (text, drawing, empty frame or sleeve, a print hazy under a tissue sheet); each
+box sits on the edges of the picture, not on its border or the page. Then return the full
+corrected list of boxes (all of them, also the unchanged ones), in the same pixel coordinates."""
 
 _POINT = {
     "type": "object",
@@ -127,15 +132,17 @@ class HybridConfigurationError(HybridDetectionError):
 class HybridConfig:
     provider: str = ""  # "" = anthropic if ANTHROPIC_API_KEY is set, else openrouter
     model: str = ""  # "" = provider default (or SCANSPLITTER_HYBRID_MODEL)
-    effort: str = "low"  # Anthropic effort level
+    effort: str = "medium"  # reasoning effort (Anthropic effort / OpenRouter reasoning.effort)
     max_side: int = GRID_MAX_SIDE
+    check: bool = True  # second call: the model reviews its boxes drawn on the overview
     refine: RefineConfig | None = field(default_factory=RefineConfig)  # None = raw boxes
     timeout: float = 120.0
     max_retries: int = 2
 
 
 # ---- grid rendering ----------------------------------------------------------------
-def render_grid(img: np.ndarray, box: tuple[int, int, int, int], quads=(), max_side: int = GRID_MAX_SIDE):
+def render_grid(img: np.ndarray, box: tuple[int, int, int, int], quads=(), max_side: int = GRID_MAX_SIDE,
+                numbered: bool = False):
     """BGR crop ``box`` of ``img`` scaled to ``max_side`` with a labelled grid in original
     coordinates; ``quads`` are drawn in magenta. Shared with ``scripts/label_tool.py``."""
     x0, y0, x1, y1 = box
@@ -162,19 +169,30 @@ def render_grid(img: np.ndarray, box: tuple[int, int, int, int], quads=(), max_s
         cv2.line(sub, (0, Y), (w, Y), (0, 230, 255), 1)
         label(str(gy), (2, Y - 3))
         label(str(gy), (w - 46, Y - 3))
-    for q in quads:
+    for k, q in enumerate(quads):
         pts = ((np.array(q, float) - [x0, y0]) * s).astype(int)
-        cv2.polylines(sub, [pts], True, (255, 0, 255), 1)
+        cv2.polylines(sub, [pts], True, (255, 0, 255), 2 if numbered else 1)
+        if numbered:
+            cx, cy = pts.mean(axis=0).astype(int)
+            cv2.putText(sub, str(k + 1), (int(cx) - 8, int(cy) + 8), font, 0.9, (0, 0, 0), 4)
+            cv2.putText(sub, str(k + 1), (int(cx) - 8, int(cy) + 8), font, 0.9, (255, 0, 255), 2)
     return sub
 
 
-def overview_png(image: Image.Image, max_side: int = GRID_MAX_SIDE) -> bytes:
-    bgr = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2BGR)
-    height, width = bgr.shape[:2]
-    ok, buf = cv2.imencode(".png", render_grid(bgr, (0, 0, width, height), (), max_side))
+def overview_png(image: Image.Image, max_side: int = GRID_MAX_SIDE,
+                 quads=()) -> tuple[bytes, float, tuple[int, int]]:
+    """(PNG bytes, scale shown/original, shown size). The grid is labelled in the shown
+    image's own pixels: models tend to answer in the pixels they see, so labelling the
+    original coordinates invited mixed-up answers on large scans."""
+    scale = min(1.0, max_side / max(image.size))
+    shown = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+    rgb = image.convert("RGB").resize(shown, Image.Resampling.LANCZOS) if scale < 1 else image.convert("RGB")
+    bgr = cv2.cvtColor(np.asarray(rgb), cv2.COLOR_RGB2BGR)
+    grid = render_grid(bgr, (0, 0, shown[0], shown[1]), quads, max(shown), numbered=bool(quads))
+    ok, buf = cv2.imencode(".png", grid)
     if not ok:
         raise HybridDetectionError("could not encode the overview image")
-    return buf.tobytes()
+    return buf.tobytes(), scale, shown
 
 
 # ---- provider calls ----------------------------------------------------------------
@@ -202,9 +220,21 @@ def is_hybrid_configured() -> bool:
     return True
 
 
-def _call_anthropic(png: bytes, size: tuple[int, int], model: str, key: str, cfg: HybridConfig) -> dict:
+Turn = dict[str, Any]  # {"role": "user"|"assistant", "images": [png bytes], "text": str}
+
+
+def _call_anthropic(turns: list[Turn], model: str, key: str, cfg: HybridConfig) -> dict:
     import anthropic
 
+    messages = []
+    for turn in turns:
+        content: list[dict[str, Any]] = [
+            {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                         "data": base64.standard_b64encode(png).decode()}}
+            for png in turn.get("images", ())
+        ]
+        content.append({"type": "text", "text": turn["text"]})
+        messages.append({"role": turn["role"], "content": content})
     client = anthropic.Anthropic(api_key=key, timeout=cfg.timeout, max_retries=cfg.max_retries)
     started = time.perf_counter()
     try:
@@ -213,14 +243,7 @@ def _call_anthropic(png: bytes, size: tuple[int, int], model: str, key: str, cfg
             max_tokens=16000,
             system=SYSTEM_PROMPT,
             output_config={"effort": cfg.effort, "format": {"type": "json_schema", "schema": SCHEMA}},
-            messages=[{
-                "role": "user",
-                "content": [
-                    {"type": "image", "source": {"type": "base64", "media_type": "image/png",
-                                                 "data": base64.standard_b64encode(png).decode()}},
-                    {"type": "text", "text": USER_PROMPT.format(width=size[0], height=size[1])},
-                ],
-            }],
+            messages=messages,
         )
     except anthropic.APIStatusError as exc:
         raise HybridDetectionError(f"Anthropic request failed ({exc.status_code}): {exc.message}") from exc
@@ -239,18 +262,21 @@ def _call_anthropic(png: bytes, size: tuple[int, int], model: str, key: str, cfg
     }
 
 
-def _call_openrouter(png: bytes, size: tuple[int, int], model: str, key: str, cfg: HybridConfig) -> dict:
+def _call_openrouter(turns: list[Turn], model: str, key: str, cfg: HybridConfig) -> dict:
+    messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+    for turn in turns:
+        if turn["role"] == "assistant":
+            messages.append({"role": "assistant", "content": turn["text"]})
+            continue
+        content: list[dict[str, Any]] = [{"type": "text", "text": turn["text"]}]
+        content += [{"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png).decode()}}
+                    for png in turn.get("images", ())]
+        messages.append({"role": "user", "content": content})
     payload = {
         "model": model,
         "max_tokens": 16000,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": [
-                {"type": "text", "text": USER_PROMPT.format(width=size[0], height=size[1])},
-                {"type": "image_url", "image_url": {
-                    "url": "data:image/png;base64," + base64.b64encode(png).decode()}},
-            ]},
-        ],
+        "reasoning": {"effort": cfg.effort},
+        "messages": messages,
         "response_format": {"type": "json_schema",
                             "json_schema": {"name": "photo_boxes", "strict": True, "schema": SCHEMA}},
     }
@@ -313,11 +339,13 @@ def parse_quads(text: str, size: tuple[int, int]) -> list[list[list[float]]]:
 
 
 # ---- cache --------------------------------------------------------------------------
-def _cache_key(png: bytes, provider: str, model: str, cfg: HybridConfig) -> str:
-    identity = json.dumps({"v": _CACHE_VERSION, "kind": "hybrid", "provider": provider, "model": model,
-                           "effort": cfg.effort if provider == "anthropic" else None,
-                           "system": SYSTEM_PROMPT, "user": USER_PROMPT, "schema": SCHEMA},
-                          sort_keys=True).encode()
+def _cache_key(png: bytes, provider: str, model: str, cfg: HybridConfig, check_of: str = "") -> str:
+    request: dict[str, Any] = {"v": _CACHE_VERSION, "kind": "hybrid", "provider": provider, "model": model,
+                               "effort": cfg.effort, "system": SYSTEM_PROMPT, "user": USER_PROMPT,
+                               "schema": SCHEMA}
+    if check_of:  # the check call also depends on the first answer
+        request["check"] = [CHECK_PROMPT, check_of]
+    identity = json.dumps(request, sort_keys=True).encode()
     return hashlib.sha256(identity + b"\0" + png).hexdigest()
 
 
@@ -341,23 +369,57 @@ def _cache_write(key: str, value: dict) -> None:
 
 
 # ---- public API ----------------------------------------------------------------------
-def ask_model(image: Image.Image, cfg: HybridConfig | None = None, use_cache: bool | None = None) -> dict:
-    """One vision call. Returns {"quads", "usage", "seconds", "cached", "provider", "model"}."""
-    cfg = cfg or HybridConfig()
-    provider, model, key = resolve_provider(cfg)
-    png = overview_png(image, cfg.max_side)
-    cache_on = _cache_enabled() if use_cache is None else use_cache
-    ckey = _cache_key(png, provider, model, cfg)
-    hit = _cache_read(ckey) if cache_on else None
+def _cached_call(key: str, cache_on: bool, call, turns, model, api_key, cfg, validate) -> dict:
+    hit = _cache_read(key) if cache_on else None
     if hit is not None:
-        return {**hit, "quads": parse_quads(hit["text"], image.size), "cached": True,
-                "provider": provider, "model": model}
-    call = _call_anthropic if provider == "anthropic" else _call_openrouter
-    result = call(png, image.size, model, key, cfg)
-    quads = parse_quads(result["text"], image.size)  # validate before caching
+        validate(hit["text"])
+        return {**hit, "cached": True}
+    result = call(turns, model, api_key, cfg)
+    validate(result["text"])  # never cache an unusable answer
     if cache_on:
-        _cache_write(ckey, result)
-    return {**result, "quads": quads, "cached": False, "provider": provider, "model": model}
+        _cache_write(key, result)
+    return {**result, "cached": False}
+
+
+def ask_model(image: Image.Image, cfg: HybridConfig | None = None, use_cache: bool | None = None) -> dict:
+    """One vision call (two with ``cfg.check``).
+
+    Returns {"quads", "first_quads", "usage", "seconds", "cached", "provider", "model"};
+    quads are in original pixel coordinates."""
+    cfg = cfg or HybridConfig()
+    provider, model, api_key = resolve_provider(cfg)
+    png, scale, shown = overview_png(image, cfg.max_side)
+
+    def shown_quads(text: str) -> list:
+        return parse_quads(text, shown)
+
+    def to_original(quads: list) -> list:
+        return [[[x / scale, y / scale] for x, y in q] for q in quads]
+
+    cache_on = _cache_enabled() if use_cache is None else use_cache
+    call = _call_anthropic if provider == "anthropic" else _call_openrouter
+    turns: list[Turn] = [{"role": "user", "images": [png],
+                          "text": USER_PROMPT.format(width=shown[0], height=shown[1])}]
+    first = _cached_call(_cache_key(png, provider, model, cfg), cache_on, call, turns, model, api_key, cfg,
+                         shown_quads)
+    first_quads = shown_quads(first["text"])
+    out = {"usage": dict(first.get("usage") or {}), "seconds": first.get("seconds") or 0.0,
+           "cached": first["cached"], "provider": provider, "model": model,
+           "first_quads": to_original(first_quads), "quads": to_original(first_quads)}
+    if not cfg.check:
+        return out
+    overlay, _, _ = overview_png(image, cfg.max_side, first_quads)
+    turns += [{"role": "assistant", "text": first["text"]},
+              {"role": "user", "images": [overlay], "text": CHECK_PROMPT}]
+    second = _cached_call(_cache_key(png, provider, model, cfg, first["text"]), cache_on, call, turns, model,
+                          api_key, cfg, shown_quads)
+    for k, v in (second.get("usage") or {}).items():
+        if v is not None:
+            out["usage"][k] = (out["usage"].get(k) or 0) + v
+    out["seconds"] += second.get("seconds") or 0.0
+    out["cached"] = out["cached"] and second["cached"]
+    out["quads"] = to_original(shown_quads(second["text"]))
+    return out
 
 
 def _region(rect, image_size: tuple[int, int]) -> DetectedRegion:
@@ -377,11 +439,12 @@ def detect_photos_llm_hybrid(
     *,
     provider: str = "",
     model: str = "",
-    effort: str = "low",
+    effort: str = "medium",
+    check: bool = True,
     refine: bool = True,
 ) -> list[DetectedRegion]:
     """Vision-model boxes refined locally. Area limits default to off: the model decides."""
-    cfg = HybridConfig(provider=provider, model=model, effort=effort,
+    cfg = HybridConfig(provider=provider, model=model, effort=effort, check=check,
                        refine=RefineConfig() if refine else None)
     quads = ask_model(image, cfg)["quads"]
     rects = [cv2.minAreaRect(np.asarray(q, dtype=np.float32)) for q in quads]
