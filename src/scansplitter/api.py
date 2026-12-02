@@ -42,6 +42,7 @@ from .llm_detector import (
     OpenRouterDetectionError,
     detect_photos_openrouter,
 )
+from .llm_hybrid import HybridConfigurationError, HybridDetectionError
 from .models import get_model_statuses, start_model_download
 from .pdf_handler import extract_pdf_page, get_pdf_page_count
 from .projects import MANIFEST_FORMATS, MASTER_FORMATS, get_project_store
@@ -763,14 +764,14 @@ def run_detect(
     from .detection import detect_regions
     if detection_mode in {"album", "album_splitter"}:
         detection_mode = "album-splitter"
-    progress_cb(35, "sending scan to OpenRouter" if detection_mode == "openrouter" else "detecting regions")
+    progress_cb(35, "sending scan to the vision model" if detection_mode in ("openrouter", "llm-hybrid") else "detecting regions")
     try:
         regions = detect_regions(image, detection_mode, request.min_area / 100, request.max_area / 100,
             request.album_layout, {"scansplitterv3": detect_photos_v3, "scansplitterv4": detect_photos_v4,
                 "scansplitterv5": detect_photos_v5, "scansplitterv7": detect_photos_v7, "album-splitter": detect_album_pages,
                 "openrouter": detect_photos_openrouter})
-    except OpenRouterDetectionError as exc:
-        raise HTTPException(status_code=503 if isinstance(exc, OpenRouterConfigurationError) else 502,
+    except (OpenRouterDetectionError, HybridDetectionError) as exc:
+        raise HTTPException(status_code=503 if isinstance(exc, (OpenRouterConfigurationError, HybridConfigurationError)) else 502,
                             detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

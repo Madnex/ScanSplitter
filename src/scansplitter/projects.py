@@ -48,6 +48,7 @@ from .llm_detector import (
     OpenRouterDetectionError,
     detect_photos_openrouter,
 )
+from .llm_hybrid import HybridConfigurationError
 from .metadata import (
     create_metadata_exif,
     create_xmp_packet,
@@ -99,6 +100,7 @@ DETECTION_MODES = {
     "scansplitterv5",
     "scansplitterv7",
     "openrouter",
+    "llm-hybrid",
     "album-splitter",
 }
 
@@ -417,7 +419,7 @@ class ProjectStore:
                                 status_code=400,
                                 detail=(
                                     "detection_mode must be one of: scansplitterv7, scansplitterv5, "
-                                    "scansplitterv4, scansplitterv3, openrouter, "
+                                    "scansplitterv4, scansplitterv3, openrouter, llm-hybrid, "
                                     "album-splitter"
                                 ),
                             )
@@ -753,10 +755,10 @@ class ProjectStore:
         try:
             progress(10, "loading scan")
             image = load_source(self._project_dir(pid) / scan["stored_file"])
-            progress(25, "sending scan to OpenRouter" if settings["detection_mode"] == "openrouter" else "detecting photo regions")
+            progress(25, "sending scan to the vision model" if settings["detection_mode"] in ("openrouter", "llm-hybrid") else "detecting photo regions")
             try:
                 regions = _detect(image, settings)
-            except OpenRouterConfigurationError as exc:
+            except (OpenRouterConfigurationError, HybridConfigurationError) as exc:
                 raise HTTPException(status_code=503, detail=str(exc)) from exc
             except OpenRouterDetectionError as exc:
                 raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -1188,7 +1190,7 @@ def _detect(image: Image.Image, settings: dict) -> list[DetectedRegion]:
             "scansplitterv3": detect_photos_v3, "scansplitterv4": detect_photos_v4,
             "scansplitterv5": detect_photos_v5, "scansplitterv7": detect_photos_v7, "album-splitter": detect_album_pages,
             "openrouter": detect_photos_openrouter,
-        })
+        })  # "llm-hybrid" comes from detect_regions' own table
 
 
 def _effective_edge_cleanup_mode(settings: dict, effective_settings: dict) -> str:

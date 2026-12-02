@@ -25,6 +25,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from scansplitter.datasets.catalog import get_catalog  # noqa: E402
+from scansplitter.llm_hybrid import render_grid  # noqa: E402
 
 OUT = Path(os.environ.get("LABEL_TOOL_OUT", "/tmp/label_tool"))
 
@@ -39,33 +40,7 @@ def resolve(cat, prefix: str) -> dict:
 
 
 def render(img, box, quads=(), max_side=1500):
-    x0, y0, x1, y1 = box
-    sub = img[y0:y1, x0:x1]
-    s = max_side / max(sub.shape[:2])
-    sub = cv2.resize(sub, None, fx=s, fy=s, interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_CUBIC)
-    h, w = sub.shape[:2]
-    span = max(x1 - x0, y1 - y0)
-    step = next(v for v in (5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000) if span / v <= 14)
-    f = cv2.FONT_HERSHEY_SIMPLEX
-
-    def label(txt, org):
-        cv2.putText(sub, txt, org, f, 0.5, (0, 0, 0), 3)
-        cv2.putText(sub, txt, org, f, 0.5, (0, 0, 255), 1)
-
-    for gx in range((x0 // step + 1) * step, x1, step):
-        X = int((gx - x0) * s)
-        cv2.line(sub, (X, 0), (X, h), (0, 230, 255), 1)
-        label(str(gx), (X + 2, 14))
-        label(str(gx), (X + 2, h - 4))
-    for gy in range((y0 // step + 1) * step, y1, step):
-        Y = int((gy - y0) * s)
-        cv2.line(sub, (0, Y), (w, Y), (0, 230, 255), 1)
-        label(str(gy), (2, Y - 3))
-        label(str(gy), (w - 46, Y - 3))
-    for k, q in enumerate(quads):
-        pts = ((np.array(q, float) - [x0, y0]) * s).astype(int)
-        cv2.polylines(sub, [pts], True, (255, 0, 255), 1)
-    return sub
+    return render_grid(img, box, quads, max_side)
 
 
 def main():

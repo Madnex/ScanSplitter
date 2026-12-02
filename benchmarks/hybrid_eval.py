@@ -41,9 +41,11 @@ def layer_cases(layer: str) -> list[dict]:
     by_path = {}
     for item_id in cat.item_ids(sort="id", limit=1_000_000):
         item = cat.get_item(item_id)
-        entry = (item.get("prelabels") or {}).get(layer)
-        if entry is not None:
-            by_path[os.path.normpath(str(cat.item_path(item)))] = entry["rects"]
+        # "a,b": layer b overrides layer a where both exist (e.g. partial reruns)
+        for name in layer.split(","):
+            entry = (item.get("prelabels") or {}).get(name)
+            if entry is not None:
+                by_path[os.path.normpath(str(cat.item_path(item)))] = entry["rects"]
     out = []
     for case in mf.cases_for_tier(mf.load(), "dev"):
         rects = by_path.get(os.path.normpath(case["image"]))

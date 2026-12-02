@@ -47,6 +47,13 @@ labels; interpolate between grid lines).
 - Ignore handwriting and printed text, drawings and paintings, empty sleeves
   or frames, colour targets and rulers, prints only faintly visible through
   another sheet, and a facing page that is cut off at the scan edge.
+- Tissue interleaves: many albums have a thin, translucent tissue or glassine
+  sheet between pages. When such a sheet lies over part of the scan, prints
+  behind it look milky, hazy and low in contrast, often with crinkles, creases
+  or fold lines running across them and edges you cannot see sharply. Those
+  prints belong to another page: do NOT box them. Box only prints whose
+  surface you see directly (sharp detail, clean edges). Prints behind clear
+  plastic sleeves still count; only the hazy tissue look is excluded.
 - A print that runs off the scan edge but is mostly visible (more than about
   half of it inside the image) COUNTS: box the visible part, with the box side
   on the scan edge. Skip only small slivers of prints at the edge.
