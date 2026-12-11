@@ -88,6 +88,8 @@ export interface PrelabelBody {
   detectors: ("v7" | "v5" | "vlm" | "gridzoom")[];
   opt_in_private?: boolean;
   confirm_vlm_count?: number;
+  /** Grid + zoom model preset id (backend allowlist); omitted = the server default. */
+  gridzoom_preset?: string;
 }
 
 /** Poll a job until it ends; resolves with the final job (rejects on failure). */

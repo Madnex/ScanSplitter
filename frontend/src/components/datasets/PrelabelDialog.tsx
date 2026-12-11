@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { CloudModelNote } from "@/components/CloudUsage";
+import { CloudModelNote, GridZoomPresetSelect } from "@/components/CloudUsage";
+import { infoForPreset, selectedPreset } from "@/lib/cloudUsage";
 import { useCloudDetectors } from "@/lib/capabilities";
 import { PrelabelCost } from "./PrelabelCost";
 import { Modal } from "@/components/ui/modal";
@@ -21,6 +22,8 @@ export function PrelabelDialog({ target, count: initialCount, onClose, onDone }:
   const [v5, setV5] = useState(true);
   const [vlm, setVlm] = useState(false);
   const [gridzoom, setGridzoom] = useState(false);
+  const [gridzoomPreset, setGridzoomPreset] = useState<string | null>(() => localStorage.getItem("scansplitter_gridzoom_preset"));
+  const preset = selectedPreset(cloudInfo.gridzoom, gridzoomPreset)?.id;
   const external = vlm || gridzoom;
   const [optInPrivate, setOptInPrivate] = useState(false);
   const [plan, setPlan] = useState<Awaited<ReturnType<typeof datasetsApi.prelabelPlan>> | null>(null);
@@ -30,17 +33,17 @@ export function PrelabelDialog({ target, count: initialCount, onClose, onDone }:
   const targetKey = JSON.stringify(target);
 
   const detectors = [v7 && "v7", v5 && "v5", vlm && "vlm", gridzoom && "gridzoom"].filter(Boolean) as PrelabelBody["detectors"];
-  const body: PrelabelBody = { ...target, detectors, opt_in_private: optInPrivate };
+  const body: PrelabelBody = { ...target, detectors, opt_in_private: optInPrivate, ...(gridzoom && preset ? { gridzoom_preset: preset } : {}) };
 
   useEffect(() => {
     if (!vlm && !gridzoom) return;
     let cancelled = false;
     const planned = [vlm && "vlm", gridzoom && "gridzoom"].filter(Boolean) as PrelabelBody["detectors"];
-    datasetsApi.prelabelPlan({ ...(JSON.parse(targetKey) as typeof target), detectors: planned, opt_in_private: optInPrivate })
+    datasetsApi.prelabelPlan({ ...(JSON.parse(targetKey) as typeof target), detectors: planned, opt_in_private: optInPrivate, ...(gridzoom && preset ? { gridzoom_preset: preset } : {}) })
       .then((value) => { if (!cancelled) { setPlan(value); setPlanError(null); setConfirmed(false); } })
       .catch((reason: unknown) => { if (!cancelled) setPlanError(reason instanceof Error ? reason.message : String(reason)); });
     return () => { cancelled = true; };
-  }, [vlm, gridzoom, optInPrivate, targetKey]);
+  }, [vlm, gridzoom, preset, optInPrivate, targetKey]);
 
   const vlmPlan = external ? plan?.vlm : undefined;
   const canRun = detectors.length > 0 && !running && (!external || (vlmPlan?.configured && confirmed && vlmPlan.eligible > 0));
@@ -57,7 +60,9 @@ export function PrelabelDialog({ target, count: initialCount, onClose, onDone }:
         <label className="flex items-center gap-2"><input type="checkbox" checked={vlm} onChange={(e) => setVlm(e.target.checked)} /> VLM via OpenRouter (external, costs money)</label>
         <CloudModelNote info={cloudInfo.openrouter} detector="vlm" className="pl-6 !text-xs" />
         <label className="flex items-center gap-2"><input type="checkbox" checked={gridzoom} onChange={(e) => setGridzoom(e.target.checked)} /> Grid + zoom via OpenRouter (layer "gridzoom"; external, costs money, about 2 requests and tens of seconds per page)</label>
-        <CloudModelNote info={cloudInfo.gridzoom} detector="gridzoom" className="pl-6 !text-xs" />
+        {gridzoom && <GridZoomPresetSelect info={cloudInfo.gridzoom} value={preset} className="pl-6 text-xs"
+          onChange={(id) => { setGridzoomPreset(id); localStorage.setItem("scansplitter_gridzoom_preset", id); }} />}
+        <CloudModelNote info={infoForPreset(cloudInfo.gridzoom, preset)} detector="gridzoom" className="pl-6 !text-xs" />
       </div>
       {external && (
         <div className="mt-3 space-y-2">

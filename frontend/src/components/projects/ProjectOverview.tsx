@@ -65,7 +65,7 @@ export function ProjectDetectorSelect({ value, disabled, onChange }: ProjectDete
   );
 }
 
-export function ProjectCloudDisclosure({ gridzoom = false }: { gridzoom?: boolean } = {}) {
+export function ProjectCloudDisclosure({ gridzoom = false, preset = null }: { gridzoom?: boolean; preset?: string | null } = {}) {
   const mode = gridzoom ? "gridzoom" : "openrouter";
   return (
     <div role="note" className="mb-4 border-l-2 border-amber-500/50 pl-3 text-xs leading-relaxed text-muted-foreground">
@@ -73,7 +73,7 @@ export function ProjectCloudDisclosure({ gridzoom = false }: { gridzoom?: boolea
         Cloud AI sends each complete scan to OpenRouter and its model provider. Successful coordinate responses are cached locally to avoid repeat charges.
         {gridzoom && " Grid + zoom calls a paid API about twice per page and takes tens of seconds per page."}
       </p>
-      <CloudModelNoteForMode mode={mode} className="mt-1 !text-xs" />
+      <CloudModelNoteForMode mode={mode} preset={preset} className="mt-1 !text-xs" />
     </div>
   );
 }
@@ -339,7 +339,7 @@ export function ProjectOverview({ projectId, onBack, onReview, showToast }: Proj
 
       {scans.some(scan => scan.source_integrity === "legacy_derivative") && <p role="status" className="mb-3 rounded border p-3 text-sm">This project contains legacy imports. Only processed copies were retained. Re-import the original files for archival output; existing edits remain available.</p>}
       <p className="mb-3 text-xs text-muted-foreground">1. Upload scans → 2. Review each crop → 3. Export reviewed photos</p>
-      {(project.settings.detection_mode === "openrouter" || project.settings.detection_mode === "gridzoom") && <ProjectCloudDisclosure gridzoom={project.settings.detection_mode === "gridzoom"} />}
+      {(project.settings.detection_mode === "openrouter" || project.settings.detection_mode === "gridzoom") && <ProjectCloudDisclosure gridzoom={project.settings.detection_mode === "gridzoom"} preset={project.settings.gridzoom_preset} />}
       {cloudTotal.runs > 0 && <CloudUsageLine usage={null} total={cloudTotal} totalLabel="Cloud detection in this project" className="mb-3" />}
 
       {showRestoration && (
@@ -348,11 +348,12 @@ export function ProjectOverview({ projectId, onBack, onReview, showToast }: Proj
             detectionMode: project.settings.detection_mode, albumLayout: project.settings.album_layout,
             minArea: project.settings.min_area_ratio, maxArea: project.settings.max_area_ratio,
             autoRotate: project.settings.auto_rotate, edgeCleanupMode: project.settings.edge_cleanup_mode,
-            autoDetect: autoDetectUploads,
+            autoDetect: autoDetectUploads, gridzoomPreset: project.settings.gridzoom_preset ?? null,
           }} onChange={(next) => { setAutoDetectUploads(next.autoDetect); void handleSettingsChange({
             detection_mode: next.detectionMode, album_layout: next.albumLayout,
             min_area_ratio: next.minArea, max_area_ratio: next.maxArea,
             auto_rotate: next.autoRotate, edge_cleanup_mode: next.edgeCleanupMode,
+            gridzoom_preset: next.gridzoomPreset ?? null,
           }); }} /></div>
           <div className="flex flex-wrap items-start justify-between gap-5">
             <div>

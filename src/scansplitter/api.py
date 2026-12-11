@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import scansplitter
 
-from . import benchmarking, cloud_usage, credentials
+from . import benchmarking, cloud_usage, credentials, gridzoom_presets
 from .album_detector import AlbumLayout, detect_album_pages
 from .api_datasets import router as datasets_router
 from .delivery import DELIVERY_REQUIRED_FIELDS
@@ -37,6 +37,7 @@ from .detector_v7 import detect_photos_v7
 from .edge_cleanup import cleanup_photo_edges
 from .exif_handler import apply_exif_to_jpeg, create_exif_bytes, extract_exif
 from .gridzoom import detect_photos_gridzoom
+from .gridzoom_presets import GridZoomPresetError
 from .jobs import JobCancelled, new_artifact, registry, submit_job
 from .llm_detector import (
     OpenRouterConfigurationError,
@@ -155,6 +156,8 @@ class DetectRequest(BaseModel):
     # Detection algorithms
     detection_mode: str = "scansplitterv7"
     album_layout: AlbumLayout = "auto"
+    # Grid+zoom model preset id (allowlist in gridzoom_presets); None = server default.
+    gridzoom_preset: str | None = None
 
 
 class DetectResponse(BaseModel):
@@ -547,7 +550,7 @@ async def health_check():
 
 
 @app.get("/api/capabilities")
-async def capabilities():
+def capabilities():
     """Optional features the UI may offer (cloud detectors need an OpenRouter key)."""
     return {"openrouter_configured": is_openrouter_configured(),
             "cloud_detectors": cloud_usage.describe()}
@@ -772,6 +775,14 @@ def run_detect(
     elif detection_mode in ("grid-zoom", "grid+zoom"):
         detection_mode = "gridzoom"
 
+    if request.gridzoom_preset is not None:
+        try:
+            if not request.gridzoom_preset:
+                raise GridZoomPresetError("gridzoom_preset must be a preset id")
+            gridzoom_presets.resolve_preset(request.gridzoom_preset)
+        except GridZoomPresetError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     from .detection import detect_regions
     if detection_mode in {"album", "album_splitter"}:
         detection_mode = "album-splitter"
@@ -781,7 +792,8 @@ def run_detect(
         regions = detect_regions(image, detection_mode, request.min_area / 100, request.max_area / 100,
             request.album_layout, {"scansplitterv3": detect_photos_v3, "scansplitterv4": detect_photos_v4,
                 "scansplitterv5": detect_photos_v5, "scansplitterv7": detect_photos_v7, "album-splitter": detect_album_pages,
-                "openrouter": detect_photos_openrouter, "gridzoom": detect_photos_gridzoom})
+                "openrouter": detect_photos_openrouter, "gridzoom": detect_photos_gridzoom},
+            request.gridzoom_preset)
     except OpenRouterDetectionError as exc:
         raise HTTPException(status_code=503 if isinstance(exc, OpenRouterConfigurationError) else 502,
                             detail=str(exc)) from exc

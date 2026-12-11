@@ -75,6 +75,7 @@ function App() {
     autoDetect: true,
     detectionMode: "scansplitterv7",
     albumLayout: "auto",
+    gridzoomPreset: localStorage.getItem("scansplitter_gridzoom_preset"),
   });
 
   // Model download status (orientation + MobileSAM)
@@ -226,6 +227,12 @@ function App() {
     })();
   }, [settings.detectionMode, refreshModelStatuses]);
 
+  // Remember the last grid + zoom model choice
+  useEffect(() => {
+    if (settings.gridzoomPreset) localStorage.setItem("scansplitter_gridzoom_preset", settings.gridzoomPreset);
+    else localStorage.removeItem("scansplitter_gridzoom_preset");
+  }, [settings.gridzoomPreset]);
+
   // Persist output directory to localStorage
   useEffect(() => {
     localStorage.setItem("scansplitter_output_dir", outputDirectory);
@@ -344,7 +351,8 @@ function App() {
         settings.detectionMode,
         settings.albumLayout,
         controller.signal,
-        options.silent ? undefined : (progress, stage) => setDetectProgress({ progress, stage })
+        options.silent ? undefined : (progress, stage) => setDetectProgress({ progress, stage }),
+        settings.gridzoomPreset
       );
 
       if (controller.signal.aborted || detectAbortControllerRef.current !== controller) return;
@@ -407,7 +415,7 @@ function App() {
         }
       }
     }
-  }, [settings.minArea, settings.maxArea, settings.detectionMode, settings.albumLayout, ensureModelReady, showToast]);
+  }, [settings.minArea, settings.maxArea, settings.detectionMode, settings.albumLayout, settings.gridzoomPreset, ensureModelReady, showToast]);
 
   // Handle file upload (multiple files)
   const handleUpload = useCallback(async (filesToUpload: File[]) => {

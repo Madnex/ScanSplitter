@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { CloudModelNote, CloudUsageLine } from "@/components/CloudUsage";
+import { CloudModelNote, CloudUsageLine, GridZoomPresetSelect } from "@/components/CloudUsage";
 import { ScanThumbnail } from "@/components/projects/ScanThumbnail";
 import { PrelabelCost } from "@/components/datasets/PrelabelCost";
 import type { ProjectScan } from "@/types/projects";
@@ -14,6 +14,22 @@ describe("cloud usage display", () => {
     expect(html).toContain("finds photos a/big");
     expect(html).toContain("fixes edges b/small");
     expect(html).toContain("$0.090 per page");
+  });
+  it("lists every preset with its label and per-page estimate and marks the selection", () => {
+    const info = {
+      models: { overview: "o", refine: "o" }, estimated_cost_per_page_usd: 0.09, default_preset: "opus",
+      presets: [
+        { id: "opus", label: "Opus 5.5 (most accurate)", models: { overview: "o", refine: "o" }, estimated_cost_per_page_usd: 0.09 },
+        { id: "haiku", label: "Haiku 5.5 (cheapest, looser edges)", models: { overview: "h", refine: "h" }, estimated_cost_per_page_usd: 0.0023 },
+      ],
+    };
+    const html = renderToStaticMarkup(<GridZoomPresetSelect info={info} value="haiku" onChange={() => undefined} />);
+    expect(html).toContain("Opus 5.5 (most accurate) · ~$0.090 / page");
+    expect(html).toContain("Haiku 5.5 (cheapest, looser edges) · ~$0.002 / page");
+    expect(html).toMatch(/<option value="haiku" selected/);
+    // an unknown remembered id falls back to the server default
+    expect(renderToStaticMarkup(<GridZoomPresetSelect info={info} value="gone" onChange={() => undefined} />)).toMatch(/<option value="opus" selected/);
+    expect(renderToStaticMarkup(<GridZoomPresetSelect info={undefined} value={null} onChange={() => undefined} />)).toBe("");
   });
   it("renders nothing without capabilities", () => {
     expect(renderToStaticMarkup(<CloudModelNote detector="gridzoom" info={undefined} />)).toBe("");

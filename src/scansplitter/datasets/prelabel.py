@@ -16,7 +16,7 @@ from typing import Any
 
 from PIL import Image
 
-from .. import cloud_usage, gridzoom
+from .. import cloud_usage, gridzoom, gridzoom_presets
 from ..benchmark_metrics import best_pairs
 from ..llm_detector import (
     is_openrouter_configured,
@@ -91,14 +91,30 @@ def compute_agreement(rects_by_detector: dict[str, list[list[float]]]) -> dict[s
 # --- detector execution ---------------------------------------------------------
 
 
-def _default_detect(name: str, image: Image.Image) -> list[Any]:
+def _default_detect(name: str, image: Image.Image,
+                    gridzoom_preset: str | None = None) -> list[Any]:
     from ..detection import detect_regions
 
-    return detect_regions(image, DETECTOR_MODES[name], 0.02, 0.8)
+    return detect_regions(image, DETECTOR_MODES[name], 0.02, 0.8,
+                          gridzoom_preset=gridzoom_preset)
 
 
-# Replaceable in tests so no models or network are touched.
-DETECT_FUNCTIONS: dict[str, Callable[[str, Image.Image], list[Any]]] = {"default": _default_detect}
+# Replaceable in tests so no models or network are touched. Called as ``(name, image)``,
+# plus a third ``gridzoom_preset`` argument only for a gridzoom run with an explicit preset.
+DETECT_FUNCTIONS: dict[str, Callable[..., list[Any]]] = {"default": _default_detect}
+
+
+def check_preset(gridzoom_preset: str | None) -> str | None:
+    """Allowlist check; an unknown id is a CatalogError (400 at the API)."""
+    if gridzoom_preset is None:
+        return None
+    try:
+        if not gridzoom_preset:
+            raise gridzoom_presets.GridZoomPresetError("gridzoom_preset must be a preset id")
+        gridzoom_presets.resolve_preset(gridzoom_preset)
+    except gridzoom_presets.GridZoomPresetError as exc:
+        raise CatalogError(str(exc)) from exc
+    return gridzoom_preset
 
 
 def region_to_rect(region: Any) -> list[float]:
@@ -107,24 +123,29 @@ def region_to_rect(region: Any) -> list[float]:
             round(float(region.angle), 2)]
 
 
-def _external_cost(name: str) -> float:
-    return gridzoom.gridzoom_cost_per_image() if name == "gridzoom" else vlm_cost_per_image()
+def _external_cost(name: str, gridzoom_preset: str | None = None) -> float:
+    if name == "gridzoom":
+        return gridzoom.gridzoom_cost_per_image(gridzoom_preset)
+    return vlm_cost_per_image()
 
 
-def _external_model(name: str) -> str:
+def _external_model(name: str, gridzoom_preset: str | None = None) -> str:
     if name != "gridzoom":
         return openrouter_model()
-    overview, refine = gridzoom.gridzoom_model(), gridzoom.gridzoom_refine_model()
+    preset = gridzoom_presets.resolve_preset(gridzoom_preset)
+    overview, refine = preset.overview, preset.refine
     return overview if overview == refine else f"{overview}+{refine}"
 
 
 def vlm_plan(catalog: Catalog, ids: list[str], opt_in_private: bool,
-             detectors: tuple[str, ...] = ("vlm",)) -> dict[str, Any]:
+             detectors: tuple[str, ...] = ("vlm",),
+             gridzoom_preset: str | None = None) -> dict[str, Any]:
     """Count and cost preview shown to the user before any external (paid) run.
 
     ``eligible`` counts (item, detector) runs, which is the number to confirm; a gridzoom
     run is about two requests per page and is priced by its own estimate.
     """
+    gridzoom_preset = check_preset(gridzoom_preset)
     names = [d for d in EXTERNAL_DETECTORS if d in detectors] or ["vlm"]
     eligible = {n: 0 for n in names}
     blocked = 0
@@ -137,12 +158,12 @@ def vlm_plan(catalog: Catalog, ids: list[str], opt_in_private: bool,
             if name not in item["prelabels"]:
                 eligible[name] += 1
     total = sum(eligible.values())
-    cost = sum(eligible[n] * _external_cost(n) for n in names)
+    cost = sum(eligible[n] * _external_cost(n, gridzoom_preset) for n in names)
     return {
-        "model": " / ".join(_external_model(n) for n in names),
+        "model": " / ".join(_external_model(n, gridzoom_preset) for n in names),
         "configured": is_openrouter_configured(),
         "eligible": total, "blocked_private": blocked,
-        "cost_per_image_usd": round(cost / total, 4) if total else _external_cost(names[0]),
+        "cost_per_image_usd": round(cost / total, 4) if total else _external_cost(names[0], gridzoom_preset),
         "estimated_cost_usd": round(cost, 4),
         "opt_in_private": opt_in_private, "detectors": names,
         "note": "Estimate only; images already in the OpenRouter cache cost nothing."
@@ -153,11 +174,13 @@ def vlm_plan(catalog: Catalog, ids: list[str], opt_in_private: bool,
 
 def prelabel_item(
     catalog: Catalog, item_id: str, detectors: list[str], opt_in_private: bool = False,
+    gridzoom_preset: str | None = None,
 ) -> dict[str, Any]:
     """Run detectors on one item and persist the proposals and derived fields."""
     unknown = [d for d in detectors if d not in DETECTOR_MODES]
     if unknown:
         raise CatalogError(f"unknown detectors {unknown}; expected {sorted(DETECTOR_MODES)}")
+    gridzoom_preset = check_preset(gridzoom_preset)
     item = catalog.get_item(item_id)
     if any(d in EXTERNAL_DETECTORS for d in detectors) and item["privacy"] == "private" \
             and not opt_in_private:
@@ -172,11 +195,14 @@ def prelabel_item(
     for name in detectors:
         start = time.perf_counter()
         cloud_usage.clear()
-        regions = detect(name, image)
+        if name == "gridzoom" and gridzoom_preset:
+            regions = detect(name, image, gridzoom_preset)
+        else:
+            regions = detect(name, image)
         fresh[name] = {
             "rects": [region_to_rect(r) for r in regions],
             "runtime": round(time.perf_counter() - start, 3),
-            "model": _external_model(name) if name in EXTERNAL_DETECTORS else DETECTOR_MODES[name],
+            "model": _external_model(name, gridzoom_preset) if name in EXTERNAL_DETECTORS else DETECTOR_MODES[name],
             "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
         if name == "gridzoom":
@@ -207,12 +233,13 @@ def prelabel_item(
 def run_prelabel(
     catalog: Catalog, ids: list[str], detectors: list[str], opt_in_private: bool,
     confirm_vlm_count: int | None, progress: Progress, cancelled: Callable[[], bool],
+    gridzoom_preset: str | None = None,
 ) -> dict[str, Any]:
     """Job worker body. Validates the VLM confirmation before touching anything."""
     external = [d for d in EXTERNAL_DETECTORS if d in detectors]
     use_vlm = bool(external)
     if use_vlm:
-        plan = vlm_plan(catalog, ids, opt_in_private, tuple(external))
+        plan = vlm_plan(catalog, ids, opt_in_private, tuple(external), gridzoom_preset)
         if not plan["configured"]:
             raise CatalogError("OPENROUTER_API_KEY is not configured")
         if confirm_vlm_count != plan["eligible"]:
@@ -236,7 +263,7 @@ def run_prelabel(
         if not names:
             continue
         try:
-            updated = prelabel_item(catalog, item_id, names, opt_in_private)
+            updated = prelabel_item(catalog, item_id, names, opt_in_private, gridzoom_preset)
             done += 1
             silver += updated["label_status"] == "silver"
             for name in names:

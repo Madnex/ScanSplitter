@@ -275,6 +275,7 @@ class PrelabelRequest(BaseModel):
     detectors: list[Literal["v7", "v5", "vlm", "gridzoom"]] = ["v7", "v5"]
     opt_in_private: bool = False
     confirm_vlm_count: int | None = None
+    gridzoom_preset: str | None = None  # model preset id for the gridzoom detector
 
 
 def _target_ids(request: PrelabelRequest) -> list[str]:
@@ -291,8 +292,10 @@ def _external(request: PrelabelRequest) -> list[str]:
 def prelabel_plan(request: PrelabelRequest) -> dict[str, Any]:
     ids = _target_ids(request)
     external = _external(request)
+    _guard(lambda: prelabel.check_preset(request.gridzoom_preset))
     plan = _guard(lambda: prelabel.vlm_plan(
-        _catalog(), ids, request.opt_in_private, tuple(external) or ("vlm",)))
+        _catalog(), ids, request.opt_in_private, tuple(external) or ("vlm",),
+        request.gridzoom_preset))
     return {"items": len(ids), "detectors": request.detectors, "vlm": plan,
             "uses_vlm": bool(external)}
 
@@ -303,10 +306,11 @@ def start_prelabel(request: PrelabelRequest) -> dict[str, str]:
     ids = _target_ids(request)
     if not ids:
         raise HTTPException(status_code=400, detail="no items selected")
+    _guard(lambda: prelabel.check_preset(request.gridzoom_preset))
     external = _external(request)
     if external:
         plan = _guard(lambda: prelabel.vlm_plan(
-            catalog, ids, request.opt_in_private, tuple(external)))
+            catalog, ids, request.opt_in_private, tuple(external), request.gridzoom_preset))
         if not plan["configured"]:
             raise HTTPException(status_code=400, detail="OPENROUTER_API_KEY is not configured")
         if request.confirm_vlm_count != plan["eligible"]:
@@ -317,7 +321,7 @@ def start_prelabel(request: PrelabelRequest) -> dict[str, str]:
     def worker(progress, cancelled) -> dict[str, Any]:
         return prelabel.run_prelabel(
             catalog, ids, list(request.detectors), request.opt_in_private,
-            request.confirm_vlm_count, progress, cancelled)
+            request.confirm_vlm_count, progress, cancelled, request.gridzoom_preset)
 
     return {"job_id": submit_job("dataset-prelabel", "datasets", worker).job_id}
 

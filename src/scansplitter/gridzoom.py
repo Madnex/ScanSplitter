@@ -30,6 +30,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from . import gridzoom_presets
 from .detector import DetectedRegion
 from .llm_detector import (
     _CACHE_VERSION,
@@ -42,7 +43,6 @@ from .llm_detector import (
     _lock_for_cache_key,
     _post_json,
     _write_cache,
-    openrouter_model,
 )
 
 OVERVIEW_SIDE = 1500
@@ -53,7 +53,6 @@ GRID_STEPS = (5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000)
 DEFAULT_BATCH_SIZE = 6
 DEFAULT_EXTRA_ROUNDS = 1
 DEFAULT_MOVE_THRESHOLD = 0.01
-DEFAULT_COST_PER_IMAGE_USD = 0.09  # earlier Opus 5.5 test; cheaper models cost far less
 _CACHE_PREFIX = "gz-"
 
 TARGET_DEFINITION = """TARGET DEFINITION (follow exactly)
@@ -113,21 +112,24 @@ class GridZoomError(OpenRouterDetectionError):
 
 
 def gridzoom_model() -> str:
-    """Overview model: SCANSPLITTER_GRIDZOOM_MODEL, else the OpenRouter model setting."""
-    return os.environ.get("SCANSPLITTER_GRIDZOOM_MODEL", "").strip() or openrouter_model()
+    """Overview model of the server default preset (env-configured models, else Opus)."""
+    return gridzoom_presets.resolve_preset(None).overview
 
 
 def gridzoom_refine_model() -> str:
-    """Refine model: SCANSPLITTER_GRIDZOOM_REFINE_MODEL, else the overview model."""
-    return os.environ.get("SCANSPLITTER_GRIDZOOM_REFINE_MODEL", "").strip() or gridzoom_model()
+    """Refine model of the server default preset."""
+    return gridzoom_presets.resolve_preset(None).refine
 
 
-def gridzoom_cost_per_image() -> float:
-    try:
-        return float(os.environ.get("SCANSPLITTER_GRIDZOOM_COST_PER_IMAGE",
-                                    DEFAULT_COST_PER_IMAGE_USD))
-    except ValueError:
-        return DEFAULT_COST_PER_IMAGE_USD
+def gridzoom_cost_per_image(preset_id: str | None = None) -> float:
+    """Per-page estimate (USD) for a preset id, or the server default preset."""
+    return gridzoom_presets.preset_cost_usd(gridzoom_presets.resolve_preset(preset_id))
+
+
+def options_for_preset(preset_id: str | None) -> GridZoomOptions:
+    """Options pinned to an allowlisted preset; unknown ids raise ``GridZoomPresetError``."""
+    preset = gridzoom_presets.resolve_preset(preset_id)
+    return GridZoomOptions(model=preset.overview, refine_model=preset.refine)
 
 
 # --- rendering (shared with scripts/label_tool.py) ---------------------------------

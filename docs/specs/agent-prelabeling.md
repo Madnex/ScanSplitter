@@ -336,13 +336,45 @@ not read `.env` itself; `set -a; source .env; set +a` works):
 
 ```bash
 export OPENROUTER_API_KEY=sk-or-...
-export SCANSPLITTER_GRIDZOOM_MODEL=anthropic/claude-opus-5.5        # overview; default: OPENROUTER_MODEL
+# Optional: the server's default models (otherwise the default preset is "opus").
+export SCANSPLITTER_GRIDZOOM_MODEL=anthropic/claude-opus-5.5        # overview
 export SCANSPLITTER_GRIDZOOM_REFINE_MODEL=anthropic/claude-opus-5.5 # refine; default: the overview model
-export SCANSPLITTER_GRIDZOOM_COST_PER_IMAGE=0.09                     # estimate shown before a run
+export SCANSPLITTER_GRIDZOOM_COST_PER_IMAGE=0.09                     # optional flat estimate, default preset only
 ```
 
-Use a cheap overview model and a strong refine model to cut cost (§6, item 2).
-The $0.09 default is the earlier Opus 5.5 figure; cheaper models cost far less.
+**Model presets.** The client never sends a model string, only a preset id from
+a backend allowlist (`src/scansplitter/gridzoom_presets.py`); an unknown id is a
+400. Use a cheap overview model and a strong refine model to cut cost (§6, item 2).
+
+| id | overview | refine | label |
+|---|---|---|---|
+| `opus` | `anthropic/claude-opus-5.5` | same | Opus 5.5 (most accurate) |
+| `sonnet` | `anthropic/claude-sonnet-5.5` | same | Sonnet 5.5 (untested) |
+| `haiku` | `anthropic/claude-haiku-5.5` | same | Haiku 5.5 (cheapest, looser edges) |
+| `haiku-opus` | Haiku | Opus | Haiku finds, Opus refines |
+
+If `SCANSPLITTER_GRIDZOOM_MODEL` / `_REFINE_MODEL` are set and match no preset, a
+`custom` preset ("Server default") carries them. The default selection
+(`default_preset` in `/api/capabilities`) is the env-configured models when set,
+else `opus`. Requests without a preset use that default. The preset is a
+`gridzoom_preset` field on `POST /api/detect` and `/api/jobs/detect`, on
+`POST /api/datasets/prelabel[/plan]`, and a project setting (`gridzoom_preset`,
+`null` = server default) so re-runs and the stored `detection_usage` reflect it.
+Cache keys contain the model id, so switching presets never returns another
+model's cached answer (an identical call, e.g. the same refine model on the same
+crop, is correctly shared).
+
+**Price estimate per preset.** `estimated_cost_per_page_usd` = typical tokens per
+page times the OpenRouter price of each call's model: overview about 5000 prompt
++ 800 completion tokens, refine (the zoomed crops, about two requests per page
+in total) about 11000 prompt + 500 completion, calibrated so Opus comes out at
+about the measured $0.09 per page. Prices come from the public
+`GET https://openrouter.ai/api/v1/models` (no key; `pricing.prompt` and
+`pricing.completion` per token), fetched lazily, cached in-process for 24 h with a
+4 s timeout. If the fetch fails, a static table in code is used (and retried after
+10 minutes). `SCANSPLITTER_GRIDZOOM_COST_PER_IMAGE`, when set, overrides the
+estimate of the default preset only. These are estimates; the after-run display
+still shows the real model and OpenRouter cost.
 
 **Dataset CLI.** Writes layer `gridzoom`; it never changes gold or silver.
 
@@ -355,17 +387,20 @@ uv run scansplitter datasets gridzoom --ids dev_ids.txt --confirm 42
 uv run scansplitter datasets score --layers gridzoom      # compare against gold
 ```
 
-Options: `--ids FILE` (ids or prefixes, one per line), `--tier`, `--model`,
-`--refine-model`, `--limit`, `--opt-in-private` (private items are otherwise
+Options: `--ids FILE` (ids or prefixes, one per line), `--tier`, `--preset`
+(opus, sonnet, haiku, haiku-opus), `--model`, `--refine-model`, `--limit`, `--opt-in-private` (private items are otherwise
 never sent). Items that already have a `gridzoom` layer are skipped.
 
 **UI.**
-- Datasets, "Queue pre-label": tick "Grid + zoom via OpenRouter". It shows the
-  same count, cost estimate, private opt-in and confirmation as the VLM option.
+- Datasets, "Queue pre-label": tick "Grid + zoom via OpenRouter", then pick a
+  model (each option shows "~$X / page"). It shows the same count, cost
+  estimate, private opt-in and confirmation as the VLM option.
 - Quick and Projects: when the server has `OPENROUTER_API_KEY`, the detection
   menu offers "Cloud AI · Grid + zoom (slower, more precise)". It sends the
   complete scan to OpenRouter, costs money (about 2 requests per page) and takes
-  tens of seconds per page.
+  tens of seconds per page. A model select appears under it (label and
+  "~$X / page" per option); Quick remembers the last choice in localStorage,
+  Projects store it in the project settings.
 
 **Model and cost transparency (both cloud detectors).** `vlm` (the one-shot
 `openrouter` detector) and `gridzoom` behave the same way:
@@ -379,8 +414,9 @@ never sent). Items that already have a `gridzoom` layer are skipped.
   the original response, but a cache hit counts as 0 requests and `$0` now
   (`cached: true`, tokens still shown).
 - `GET /api/capabilities` adds `cloud_detectors: {openrouter|gridzoom: {models,
-  estimated_cost_per_page_usd}}`. The estimate is the env override or default
-  above, shown before running: in the Quick detection controls, the project
+  estimated_cost_per_page_usd}}`; gridzoom also has `default_preset` and
+  `presets: [{id, label, models, estimated_cost_per_page_usd}]`. The estimate of
+  the selected preset (see above) is shown before running: in the Quick detection controls, the project
   cloud disclosure and the pre-label dialog (both models for gridzoom).
 - Quick: `/api/detect` and the detect job result carry `cloud` (null for local
   detectors); the UI shows e.g. "Grid + zoom · finds photos A · fixes edges B · 2

@@ -1,6 +1,6 @@
 import { useCloudDetectors } from "@/lib/capabilities";
 import {
-  detectorLabel, estimateLine, isCloudDetector, totalLine, usageLine,
+  detectorLabel, estimateLine, infoForPreset, isCloudDetector, presetOptionLabel, selectedPreset, totalLine, usageLine,
   type CloudDetectorInfo, type CloudTotal, type CloudUsage,
 } from "@/lib/cloudUsage";
 
@@ -14,10 +14,28 @@ export function CloudModelNote({ info, detector, className = "" }: {
   </p>;
 }
 
+/** Model picker for the grid+zoom detector: each option shows its label and per-page estimate. */
+export function GridZoomPresetSelect({ info, value, onChange, disabled = false, className = "", selectClassName = "" }: {
+  info: CloudDetectorInfo | undefined; value: string | null | undefined; onChange: (id: string) => void;
+  disabled?: boolean; className?: string; selectClassName?: string;
+}) {
+  const presets = info?.presets;
+  const current = selectedPreset(info, value);
+  if (!presets?.length || !current) return null;
+  return <label className={`block ${className}`}>Model
+    <select aria-label="Grid + zoom model" data-testid="gridzoom-preset" disabled={disabled} className={selectClassName || "ml-2 h-8 rounded-md border bg-background px-2 text-xs text-foreground"}
+      value={current.id} onChange={(e) => onChange(e.target.value)}>
+      {presets.map((p) => <option key={p.id} value={p.id}>{presetOptionLabel(p)}</option>)}
+    </select>
+  </label>;
+}
+
 /** Same note, looked up from /api/capabilities for the selected detection mode. */
-export function CloudModelNoteForMode({ mode, className }: { mode: string; className?: string }) {
+export function CloudModelNoteForMode({ mode, preset, className }: { mode: string; preset?: string | null; className?: string }) {
   const detectors = useCloudDetectors();
-  return isCloudDetector(mode) ? <CloudModelNote info={detectors[mode]} detector={mode} className={className} /> : null;
+  if (!isCloudDetector(mode)) return null;
+  const info = mode === "gridzoom" ? infoForPreset(detectors[mode], preset) : detectors[mode];
+  return <CloudModelNote info={info} detector={mode} className={className} />;
 }
 
 /** After a run: model, requests and actual cost. */

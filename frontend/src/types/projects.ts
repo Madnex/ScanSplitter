@@ -103,6 +103,8 @@ export interface ProjectSettings {
   master_format: "png" | "tiff" | null;
   organize_folders: boolean;
   manifest_format: "json" | "csv" | "both" | null;
+  /** Grid + zoom model preset id; null = the server default. */
+  gridzoom_preset?: string | null;
 }
 
 export interface Project {

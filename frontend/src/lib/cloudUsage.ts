@@ -13,9 +13,20 @@ export interface CloudUsage {
   ts?: string;
 }
 
+/** A backend-defined grid+zoom model choice with its per-page price estimate. */
+export interface GridZoomPreset {
+  id: string;
+  label: string;
+  models: Record<string, string>;
+  estimated_cost_per_page_usd: number;
+}
+
 export interface CloudDetectorInfo {
   models: Record<string, string>;
   estimated_cost_per_page_usd: number;
+  /** Grid+zoom only: selectable presets and the server's default selection. */
+  presets?: GridZoomPreset[];
+  default_preset?: string;
 }
 
 export type CloudDetectors = Partial<Record<CloudDetectorId, CloudDetectorInfo>>;
@@ -51,6 +62,25 @@ export function usageLine(usage: CloudUsage): string {
   parts.push(`${usage.requests} request${usage.requests === 1 ? "" : "s"}`);
   parts.push(usage.cost_usd == null ? "cost not reported" : formatUsd(usage.cost_usd));
   return parts.join(" · ");
+}
+
+/** "Opus 5.5 (most accurate) · ~$0.090 / page" */
+export function presetOptionLabel(preset: GridZoomPreset): string {
+  return `${preset.label} · ~${formatUsd(preset.estimated_cost_per_page_usd)} / page`;
+}
+
+/** The chosen preset, falling back to the server default (and the first one) for stale ids. */
+export function selectedPreset(info: CloudDetectorInfo | undefined, id: string | null | undefined): GridZoomPreset | undefined {
+  const presets = info?.presets;
+  if (!presets?.length) return undefined;
+  return presets.find((p) => p.id === id) ?? presets.find((p) => p.id === info?.default_preset) ?? presets[0];
+}
+
+/** The detector info with models and estimate of the chosen preset (unchanged for other detectors). */
+export function infoForPreset(info: CloudDetectorInfo | undefined, id: string | null | undefined): CloudDetectorInfo | undefined {
+  const preset = selectedPreset(info, id);
+  if (!info || !preset) return info;
+  return { ...info, models: preset.models, estimated_cost_per_page_usd: preset.estimated_cost_per_page_usd };
 }
 
 export function estimateLine(info: CloudDetectorInfo): string {

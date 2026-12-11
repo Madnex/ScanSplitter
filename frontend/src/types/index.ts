@@ -72,6 +72,8 @@ export interface DetectionSettings {
   autoDetect: boolean; // auto-detect on upload
   detectionMode: DetectionMode;
   albumLayout: AlbumLayout;
+  /** Grid + zoom model preset id; null/undefined = the server default. */
+  gridzoomPreset?: string | null;
 }
 
 // Naming pattern for batch export

@@ -22,6 +22,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--model", help="overview model (default: SCANSPLITTER_GRIDZOOM_MODEL)")
     parser.add_argument("--refine-model",
                         help="refine model (default: SCANSPLITTER_GRIDZOOM_REFINE_MODEL)")
+    parser.add_argument("--preset", help="model preset id: opus, sonnet, haiku, haiku-opus "
+                        "(overrides --model/--refine-model)")
     parser.add_argument("--limit", type=int, help="process at most N items")
     parser.add_argument("--dry-run", action="store_true",
                         help="render the prompts and images to --out; no API call, no label change")
@@ -86,6 +88,12 @@ def run(catalog: Catalog, args: argparse.Namespace) -> int:
         os.environ["SCANSPLITTER_GRIDZOOM_MODEL"] = args.model
     if args.refine_model:
         os.environ["SCANSPLITTER_GRIDZOOM_REFINE_MODEL"] = args.refine_model
+    preset = getattr(args, "preset", None)
+    try:
+        prelabel.check_preset(preset)
+    except CatalogError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
     ids = _resolve_ids(catalog, args)
     if not ids:
         print("no items selected", file=sys.stderr)
@@ -94,7 +102,7 @@ def run(catalog: Catalog, args: argparse.Namespace) -> int:
         print(json.dumps(_dry_run(catalog, ids, args.out), indent=1))
         print("dry run: nothing was sent and no label changed", file=sys.stderr)
         return 0
-    plan = prelabel.vlm_plan(catalog, ids, args.opt_in_private, ("gridzoom",))
+    plan = prelabel.vlm_plan(catalog, ids, args.opt_in_private, ("gridzoom",), preset)
     print(f"gridzoom plan: {plan['eligible']} images to send to OpenRouter ({plan['model']}), "
           f"~${plan['estimated_cost_usd']}, {plan['blocked_private']} private blocked",
           file=sys.stderr)
@@ -108,7 +116,7 @@ def run(catalog: Catalog, args: argparse.Namespace) -> int:
     progress = lambda pct, stage: print(f"\r{pct:3d}% {stage}", end="", file=sys.stderr)  # noqa: E731
     try:
         result = prelabel.run_prelabel(catalog, ids, ["gridzoom"], args.opt_in_private,
-                                       args.confirm, progress, lambda: False)
+                                       args.confirm, progress, lambda: False, preset)
     except CatalogError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import gridzoom, llm_detector
+from . import gridzoom, gridzoom_presets, llm_detector
 
 CLOUD_DETECTORS = ("openrouter", "gridzoom")
 
@@ -24,7 +24,9 @@ def describe() -> dict[str, dict[str, Any]]:
                        "estimated_cost_per_page_usd": llm_detector.vlm_cost_per_image()},
         "gridzoom": {"models": {"overview": gridzoom.gridzoom_model(),
                                 "refine": gridzoom.gridzoom_refine_model()},
-                     "estimated_cost_per_page_usd": gridzoom.gridzoom_cost_per_image()},
+                     "estimated_cost_per_page_usd": gridzoom.gridzoom_cost_per_image(),
+                     "default_preset": gridzoom_presets.default_preset_id(),
+                     "presets": gridzoom_presets.describe_presets()},
     }
 
 

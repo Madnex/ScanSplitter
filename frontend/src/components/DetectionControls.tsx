@@ -1,7 +1,8 @@
-import { useId } from "react";
+import { useEffect, useId } from "react";
 import type { DetectionSettings } from "@/types";
-import { useOpenRouterConfigured } from "@/lib/capabilities";
-import { CloudModelNoteForMode } from "@/components/CloudUsage";
+import { useCloudDetectors, useOpenRouterConfigured } from "@/lib/capabilities";
+import { CloudModelNoteForMode, GridZoomPresetSelect } from "@/components/CloudUsage";
+import { selectedPreset } from "@/lib/cloudUsage";
 
 /** Same settings and labels for temporary and persistent scans. */
 export function DetectionControls({ settings, onChange, disabled = false }: {
@@ -12,7 +13,15 @@ export function DetectionControls({ settings, onChange, disabled = false }: {
   const gridzoom = settings.detectionMode === "gridzoom";
   const cloud = settings.detectionMode === "openrouter" || gridzoom;
   const openRouterConfigured = useOpenRouterConfigured();
+  const gridzoomInfo = useCloudDetectors().gridzoom;
+  const activePreset = selectedPreset(gridzoomInfo, settings.gridzoomPreset)?.id ?? null;
   const update = (patch: Partial<DetectionSettings>) => onChange({ ...settings, ...patch });
+  // A remembered preset the server no longer offers falls back to the server default.
+  const staleKey = gridzoom && settings.gridzoomPreset && activePreset !== settings.gridzoomPreset ? settings.gridzoomPreset : null;
+  useEffect(() => {
+    if (staleKey) onChange({ ...settings, gridzoomPreset: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [staleKey]);
   const selectClass = "mt-2 h-11 min-w-0 w-full rounded-md border bg-background px-3 text-base";
   return <fieldset disabled={disabled} className="min-w-0 space-y-4 text-base leading-relaxed disabled:opacity-60">
     <legend className="sr-only">Detection and crop settings</legend>
@@ -26,7 +35,8 @@ export function DetectionControls({ settings, onChange, disabled = false }: {
     </select></label>}
     {album && <p className="text-sm text-muted-foreground">Album pages are detected locally.</p>}
     {cloud && <p className="border-l-2 border-amber-500 pl-2 text-sm text-muted-foreground">The complete scan is sent to OpenRouter and its model provider.{gridzoom && " Grid + zoom calls a paid API about twice per page and takes tens of seconds per page."}</p>}
-    {cloud && <CloudModelNoteForMode mode={settings.detectionMode} />}
+    {gridzoom && <GridZoomPresetSelect info={gridzoomInfo} value={settings.gridzoomPreset} onChange={id => update({ gridzoomPreset: id })} selectClassName={selectClass} />}
+    {cloud && <CloudModelNoteForMode mode={settings.detectionMode} preset={settings.gridzoomPreset} />}
     <label className="flex items-center gap-3"><input className="size-4 shrink-0" type="checkbox" checked={settings.autoDetect} onChange={e => update({ autoDetect: e.target.checked })} />{cloud ? "Send new uploads to Cloud AI automatically" : "Auto-detect on upload"}</label>
     <label className="flex items-center gap-3"><input className="size-4 shrink-0" type="checkbox" checked={settings.autoRotate} onChange={e => update({ autoRotate: e.target.checked })} />Auto-rotate {album ? "pages" : "photos"}</label>
     {!album && <details className="border-t pt-4"><summary className="cursor-pointer font-medium">Advanced photo settings</summary><div className="mt-4 space-y-4">

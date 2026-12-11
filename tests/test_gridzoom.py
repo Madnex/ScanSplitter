@@ -294,8 +294,7 @@ def test_requires_api_key(monkeypatch):
 def test_model_configuration(monkeypatch):
     monkeypatch.delenv("SCANSPLITTER_GRIDZOOM_MODEL", raising=False)
     monkeypatch.delenv("SCANSPLITTER_GRIDZOOM_REFINE_MODEL", raising=False)
-    monkeypatch.setenv("OPENROUTER_MODEL", "a/base")
-    assert gridzoom.gridzoom_model() == gridzoom.gridzoom_refine_model() == "a/base"
+    assert gridzoom.gridzoom_model() == gridzoom.gridzoom_refine_model() == "anthropic/claude-opus-5.5"
     monkeypatch.setenv("SCANSPLITTER_GRIDZOOM_MODEL", "b/cheap")
     assert gridzoom.gridzoom_refine_model() == "b/cheap"
     monkeypatch.setenv("SCANSPLITTER_GRIDZOOM_REFINE_MODEL", "c/strong")

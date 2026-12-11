@@ -252,7 +252,8 @@ export async function detectBoxes(
   detectionMode: DetectionMode = "scansplitterv7",
   albumLayout: AlbumLayout = "auto",
   signal?: AbortSignal,
-  onProgress?: (progress: number, stage: string | null) => void
+  onProgress?: (progress: number, stage: string | null) => void,
+  gridzoomPreset?: string | null
 ): Promise<{ boxes: BoundingBox[]; cloud: CloudUsage | null }> {
   const result = await runJob<Pick<DetectResponse, "boxes" | "cloud">>(
     "detect",
@@ -263,6 +264,7 @@ export async function detectBoxes(
       max_area: maxArea,
       detection_mode: detectionMode,
       album_layout: albumLayout,
+      ...(detectionMode === "gridzoom" && gridzoomPreset ? { gridzoom_preset: gridzoomPreset } : {}),
     },
     { signal, onProgress }
   );

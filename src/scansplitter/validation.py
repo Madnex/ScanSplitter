@@ -23,6 +23,7 @@ class ProcessingSettings(BaseModel):
     master_format: Literal["png", "tiff"] | None = None
     organize_folders: bool = False
     manifest_format: Literal["json", "csv", "both"] | None = None
+    gridzoom_preset: str | None = None  # validated against the preset allowlist by the store
 
     @model_validator(mode="after")
     def area_range(self):
