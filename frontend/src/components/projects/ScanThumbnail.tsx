@@ -1,5 +1,6 @@
 import { getProjectScanImageUrl } from "@/lib/api";
 import { StatusChip } from "@/components/projects/StatusChip";
+import { formatUsd, usageLine } from "@/lib/cloudUsage";
 import type { ProjectScan } from "@/types/projects";
 
 interface ScanThumbnailProps {
@@ -13,7 +14,7 @@ export function ScanThumbnail({ projectId, scan, onClick }: ScanThumbnailProps) 
     <button
       onClick={onClick}
       className="group relative aspect-square rounded-lg overflow-hidden border bg-muted/30 hover:border-primary transition-colors text-left"
-      title={scan.original_name}
+      title={scan.detection_usage ? `${scan.original_name}\n${usageLine(scan.detection_usage)}` : scan.original_name}
     >
       <img
         src={getProjectScanImageUrl(projectId, scan.id, true)}
@@ -29,6 +30,7 @@ export function ScanThumbnail({ projectId, scan, onClick }: ScanThumbnailProps) 
       )}
       <div className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[10px] px-1.5 py-1 truncate opacity-0 group-hover:opacity-100 transition-opacity">
         {scan.original_name}
+        {scan.detection_usage && <span data-testid="thumbnail-cost"> · {scan.detection_usage.cached ? "cached $0.00" : scan.detection_usage.cost_usd == null ? "cost n/a" : formatUsd(scan.detection_usage.cost_usd)}</span>}
       </div>
     </button>
   );

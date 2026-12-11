@@ -366,3 +366,29 @@ never sent). Items that already have a `gridzoom` layer are skipped.
   menu offers "Cloud AI · Grid + zoom (slower, more precise)". It sends the
   complete scan to OpenRouter, costs money (about 2 requests per page) and takes
   tens of seconds per page.
+
+**Model and cost transparency (both cloud detectors).** `vlm` (the one-shot
+`openrouter` detector) and `gridzoom` behave the same way:
+
+- Requests set `"usage": {"include": true}`, so OpenRouter returns `usage.cost`
+  (USD) and token counts in each response. A missing cost is never guessed: the
+  total is `null` and the UI says "cost not reported".
+- Each run is summarised as `{detector, models, requests, cached_requests,
+  tokens: {prompt, completion}, cost_usd, cached}` (`src/scansplitter/cloud_usage.py`;
+  gridzoom `models` is `{overview, refine}`, vlm `{detect}`). The response cache keeps
+  the original response, but a cache hit counts as 0 requests and `$0` now
+  (`cached: true`, tokens still shown).
+- `GET /api/capabilities` adds `cloud_detectors: {openrouter|gridzoom: {models,
+  estimated_cost_per_page_usd}}`. The estimate is the env override or default
+  above, shown before running: in the Quick detection controls, the project
+  cloud disclosure and the pre-label dialog (both models for gridzoom).
+- Quick: `/api/detect` and the detect job result carry `cloud` (null for local
+  detectors); the UI shows e.g. "Grid + zoom · finds photos A · fixes edges B · 2
+  requests · $0.087" plus a running session total.
+- Projects: the scan stores `detection_usage` (see phase1 spec); the review
+  panel and thumbnail tooltip show it, and the overview shows a project total.
+- Datasets: layers store the same summary under `usage` (vlm now too; gridzoom
+  keeps `prompt_tokens`, `completion_tokens`, `refine_rounds`, `runtime`). The
+  labeling view shows model and cost per layer; the pre-label job result has
+  `cost: {estimated_usd, actual_usd, reported, requests, cached_pages, pages}`,
+  shown as actual vs estimated cost.

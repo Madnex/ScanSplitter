@@ -1,4 +1,5 @@
 /** Wire types for /api/datasets (see docs/specs/dataset-management.md). */
+import type { CloudUsage } from "@/lib/cloudUsage";
 
 export type Tier = "unassigned" | "dev" | "gate" | "sealed";
 export type LabelStatus = "unlabeled" | "prelabeled" | "silver" | "gold" | "rejected";
@@ -34,6 +35,8 @@ export interface Prelabel {
   runtime: number | null;
   model: string | null;
   ts: string | null;
+  /** Models and actual cost of a cloud (vlm/gridzoom) run; absent for local detectors. */
+  usage?: CloudUsage | null;
 }
 
 export interface Item extends Omit<ItemSummary, "n_rects" | "n_negatives" | "detectors"> {

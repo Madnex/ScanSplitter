@@ -1,4 +1,7 @@
 import { useEffect, useState } from "react";
+import { CloudModelNote } from "@/components/CloudUsage";
+import { useCloudDetectors } from "@/lib/capabilities";
+import { PrelabelCost } from "./PrelabelCost";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { datasetsApi, type PrelabelBody } from "@/lib/datasetsApi";
@@ -12,6 +15,7 @@ export function PrelabelDialog({ target, count: initialCount, onClose, onDone }:
   onClose: () => void;
   onDone: () => void;
 }) {
+  const cloudInfo = useCloudDetectors();
   const [count] = useState(initialCount); // frozen: the job changes the underlying counts
   const [v7, setV7] = useState(true);
   const [v5, setV5] = useState(true);
@@ -51,7 +55,9 @@ export function PrelabelDialog({ target, count: initialCount, onClose, onDone }:
         <label className="flex items-center gap-2"><input type="checkbox" checked={v7} onChange={(e) => setV7(e.target.checked)} /> v7 (default detector, runs locally)</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={v5} onChange={(e) => setV5(e.target.checked)} /> v5 (runs locally)</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={vlm} onChange={(e) => setVlm(e.target.checked)} /> VLM via OpenRouter (external, costs money)</label>
+        <CloudModelNote info={cloudInfo.openrouter} detector="vlm" className="pl-6 !text-xs" />
         <label className="flex items-center gap-2"><input type="checkbox" checked={gridzoom} onChange={(e) => setGridzoom(e.target.checked)} /> Grid + zoom via OpenRouter (layer "gridzoom"; external, costs money, about 2 requests and tens of seconds per page)</label>
+        <CloudModelNote info={cloudInfo.gridzoom} detector="gridzoom" className="pl-6 !text-xs" />
       </div>
       {external && (
         <div className="mt-3 space-y-2">
@@ -73,6 +79,7 @@ export function PrelabelDialog({ target, count: initialCount, onClose, onDone }:
           </label>
         </div>
       )}
+      <PrelabelCost job={job} />
       <div className="mt-4"><JobStatus job={job} error={error} running={running} /></div>
       <div className="mt-5 flex justify-end gap-2">
         <Button variant="outline" onClick={onClose}>{job?.status === "succeeded" ? "Close" : "Cancel"}</Button>

@@ -8,7 +8,6 @@ API) unless the run explicitly opts in; a VLM run also needs a count confirmatio
 
 from __future__ import annotations
 
-import os
 import time
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -17,9 +16,14 @@ from typing import Any
 
 from PIL import Image
 
-from .. import gridzoom
+from .. import cloud_usage, gridzoom
 from ..benchmark_metrics import best_pairs
-from ..llm_detector import is_openrouter_configured, openrouter_model
+from ..llm_detector import (
+    is_openrouter_configured,
+    openrouter_model,
+    pop_last_usage,
+    vlm_cost_per_image,
+)
 from .catalog import Catalog, CatalogError
 
 SILVER_IOU = 0.90
@@ -30,7 +34,6 @@ DETECTOR_MODES = {"v7": "scansplitterv7", "v5": "scansplitterv5", "vlm": "openro
 # Detectors that send the image to an external API: they need the privacy opt-in, a count
 # confirmation, and are not part of the silver agreement (gridzoom is its own layer).
 EXTERNAL_DETECTORS = ("vlm", "gridzoom")
-DEFAULT_VLM_COST_USD = 0.003  # rough per-image estimate; override with the env variable
 Progress = Callable[[int, str], None]
 
 
@@ -104,13 +107,6 @@ def region_to_rect(region: Any) -> list[float]:
             round(float(region.angle), 2)]
 
 
-def vlm_cost_per_image() -> float:
-    try:
-        return float(os.environ.get("SCANSPLITTER_VLM_COST_PER_IMAGE", DEFAULT_VLM_COST_USD))
-    except ValueError:
-        return DEFAULT_VLM_COST_USD
-
-
 def _external_cost(name: str) -> float:
     return gridzoom.gridzoom_cost_per_image() if name == "gridzoom" else vlm_cost_per_image()
 
@@ -175,7 +171,7 @@ def prelabel_item(
     fresh: dict[str, Any] = {}
     for name in detectors:
         start = time.perf_counter()
-        gridzoom.pop_last_result()
+        cloud_usage.clear()
         regions = detect(name, image)
         fresh[name] = {
             "rects": [region_to_rect(r) for r in regions],
@@ -188,6 +184,10 @@ def prelabel_item(
             if run is not None:
                 fresh[name]["note"] = run.page_note
                 fresh[name]["usage"] = run.summary()
+        elif name == "vlm":
+            usage = pop_last_usage()
+            if usage is not None:
+                fresh[name]["usage"] = {**usage, "detector": "vlm"}
     merged = {**item["prelabels"], **fresh}
     if not any(n in merged for n in AGREEMENT_DETECTORS):
         # e.g. a gridzoom-only run: nothing to compare, keep what the item already has.
@@ -221,6 +221,7 @@ def run_prelabel(
                 f"(~${plan['estimated_cost_usd']}) need confirm_vlm_count={plan['eligible']}"
             )
     done, failed, skipped_private, silver = 0, [], 0, 0
+    actual: dict[str, Any] = {}
     for index, item_id in enumerate(ids):
         if cancelled():
             break
@@ -238,7 +239,18 @@ def run_prelabel(
             updated = prelabel_item(catalog, item_id, names, opt_in_private)
             done += 1
             silver += updated["label_status"] == "silver"
+            for name in names:
+                usage = (updated.get("prelabels", {}).get(name) or {}).get("usage")
+                if name in EXTERNAL_DETECTORS and isinstance(usage, dict):
+                    actual = cloud_usage.add_totals(actual, usage)
         except Exception as error:  # one broken scan must not abort the batch
             failed.append({"id": item_id, "error": str(error)[:300]})
-    return {"processed": done, "failed": failed, "vlm_skipped_private": skipped_private,
-            "silver": silver, "total": len(ids)}
+    result = {"processed": done, "failed": failed, "vlm_skipped_private": skipped_private,
+              "silver": silver, "total": len(ids)}
+    if use_vlm:
+        result["cost"] = {
+            "estimated_usd": plan["estimated_cost_usd"], "model": plan["model"],
+            "actual_usd": actual.get("cost_usd", 0.0),
+            "reported": actual.get("cost_known", True), "requests": actual.get("requests", 0),
+            "cached_pages": actual.get("cached_pages", 0), "pages": actual.get("pages", 0)}
+    return result

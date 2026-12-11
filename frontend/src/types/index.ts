@@ -1,3 +1,4 @@
+import type { CloudUsage } from "@/lib/cloudUsage";
 // Bounding box with rotation
 export interface BoundingBox {
   id: string;
@@ -99,6 +100,8 @@ export interface DetectResponse {
     angle: number;
   }>;
   image_url: string;
+  /** Models and cost when a cloud detector ran; null for local detectors. */
+  cloud?: CloudUsage | null;
 }
 
 export interface CropResponse {

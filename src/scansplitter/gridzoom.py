@@ -309,18 +309,26 @@ class GridZoomResult:
     refine_rounds: int = 0
     runtime: float = 0.0
 
+    models: dict[str, str] = field(default_factory=dict)
+
     @property
     def cost_usd(self) -> float | None:
-        costs = [c.cost_usd for c in self.calls if c.cost_usd is not None]
-        return round(sum(costs), 6) if costs else None
+        """Total actual cost; cache hits count as 0, None when a paid call reported no cost."""
+        if not self.calls or any(c.cost_usd is None for c in self.calls):
+            return None
+        return round(sum(c.cost_usd or 0.0 for c in self.calls), 6)
 
     def summary(self) -> dict[str, Any]:
-        return {"requests": sum(1 for c in self.calls if not c.cached),
+        prompt = sum(c.prompt_tokens or 0 for c in self.calls)
+        completion = sum(c.completion_tokens or 0 for c in self.calls)
+        return {"detector": "gridzoom", "models": dict(self.models),
+                "requests": sum(1 for c in self.calls if not c.cached),
                 "cached_requests": sum(1 for c in self.calls if c.cached),
-                "prompt_tokens": sum(c.prompt_tokens or 0 for c in self.calls),
-                "completion_tokens": sum(c.completion_tokens or 0 for c in self.calls),
-                "cost_usd": self.cost_usd, "refine_rounds": self.refine_rounds,
-                "runtime": round(self.runtime, 3)}
+                "tokens": {"prompt": prompt, "completion": completion},
+                "prompt_tokens": prompt, "completion_tokens": completion,
+                "cost_usd": self.cost_usd,
+                "cached": bool(self.calls) and all(c.cached for c in self.calls),
+                "refine_rounds": self.refine_rounds, "runtime": round(self.runtime, 3)}
 
 
 @dataclass
@@ -400,7 +408,7 @@ def _usage_of(response: dict[str, Any], kind: str, model: str, cached: bool,
     return CallUsage(kind=kind, model=model, cached=cached,
                      prompt_tokens=number("prompt_tokens", int),
                      completion_tokens=number("completion_tokens", int),
-                     cost_usd=None if cached else number("cost", float), seconds=seconds)
+                     cost_usd=0.0 if cached else number("cost", float), seconds=seconds)
 
 
 def _call(kind: str, model: str, prompt: str, images: list[tuple[str, bytes]],
@@ -474,7 +482,7 @@ def run_gridzoom(image: Image.Image, options: GridZoomOptions | None = None) -> 
     started = time.perf_counter()
     bgr = _to_bgr(image)
     height, width = bgr.shape[:2]
-    result = GridZoomResult()
+    result = GridZoomResult(models={"overview": overview_model, "refine": refine_model})
 
     prompt, images = overview_request(image)
     (prints, page_note), usage = _call(

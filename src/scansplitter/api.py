@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import scansplitter
 
-from . import benchmarking, credentials
+from . import benchmarking, cloud_usage, credentials
 from .album_detector import AlbumLayout, detect_album_pages
 from .api_datasets import router as datasets_router
 from .delivery import DELIVERY_REQUIRED_FIELDS
@@ -162,6 +162,7 @@ class DetectResponse(BaseModel):
 
     boxes: list[BoundingBox]
     image_url: str
+    cloud: dict | None = None  # models/cost of a cloud detector run (cloud_usage.collect)
 
 
 class CropRequest(BaseModel):
@@ -548,7 +549,8 @@ async def health_check():
 @app.get("/api/capabilities")
 async def capabilities():
     """Optional features the UI may offer (cloud detectors need an OpenRouter key)."""
-    return {"openrouter_configured": is_openrouter_configured()}
+    return {"openrouter_configured": is_openrouter_configured(),
+            "cloud_detectors": cloud_usage.describe()}
 
 
 def _require_benchmark() -> None:
@@ -774,6 +776,7 @@ def run_detect(
     if detection_mode in {"album", "album_splitter"}:
         detection_mode = "album-splitter"
     progress_cb(35, "sending scan to OpenRouter (grid+zoom, slow)" if detection_mode == "gridzoom" else "sending scan to OpenRouter" if detection_mode == "openrouter" else "detecting regions")
+    cloud_usage.clear()
     try:
         regions = detect_regions(image, detection_mode, request.min_area / 100, request.max_area / 100,
             request.album_layout, {"scansplitterv3": detect_photos_v3, "scansplitterv4": detect_photos_v4,
@@ -805,7 +808,7 @@ def run_detect(
     # Build image URL
     image_url = f"/api/image/{request.session_id}/{filename}?page={request.page}"
 
-    return DetectResponse(boxes=boxes, image_url=image_url)
+    return DetectResponse(boxes=boxes, image_url=image_url, cloud=cloud_usage.collect(detection_mode))
 
 
 @app.post("/api/detect", response_model=DetectResponse)
@@ -1209,7 +1212,7 @@ def create_detect_job(request: DetectRequest):
 
     def worker(progress: ProgressCallback, cancelled: CancelCheck) -> dict:
         response = run_detect(request, progress, cancelled)
-        return {"boxes": [box.model_dump() for box in response.boxes]}
+        return {"boxes": [box.model_dump() for box in response.boxes], "cloud": response.cloud}
 
     return {"job_id": submit_job("detect", request.session_id, worker).job_id}
 

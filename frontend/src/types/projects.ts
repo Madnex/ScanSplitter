@@ -2,6 +2,7 @@
 // queue). Mirrors the JSON contract in docs/specs/phase1-projects-review-queue.md
 // exactly - keep in sync with that spec, not with the Quick-mode types in
 // `@/types` (which describe the older single-session flow).
+import type { CloudUsage } from "@/lib/cloudUsage";
 import type { AlbumLayout, DetectionMode, EdgeCleanupMode } from "@/types";
 
 /**
@@ -64,6 +65,8 @@ export interface ProjectScan {
   boxes: ProjectBox[];
   flags: Flag[];
   detected_count: number | null;
+  /** Models and cost of the last cloud detector run on this scan (absent for local detectors). */
+  detection_usage?: (CloudUsage & { ts?: string }) | null;
   reviewed_at: string | null;
   metadata: ProjectMetadata;
   back_of: string | null;

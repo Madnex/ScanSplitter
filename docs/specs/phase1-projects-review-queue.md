@@ -70,6 +70,12 @@ untouched; Projects is an additional top-level mode.
 }
 ```
 
+- `detection_usage` (optional, additive): written only when a cloud detector
+  (`openrouter`, `gridzoom`) ran on the scan: `{detector, models, requests,
+  cached_requests, tokens: {prompt, completion}, cost_usd (null = OpenRouter did
+  not report one; 0 for a cache hit), cached, ts}`. Box edits keep it; a later
+  local detection clears it (null). Absent for scans never run through a cloud
+  detector.
 - `page`: null for images; 1-based page number when the scan came from a
   PDF (each PDF page becomes its own scan entry).
 - `boxes`: center-based crop geometry

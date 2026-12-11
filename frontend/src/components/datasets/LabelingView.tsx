@@ -1,3 +1,4 @@
+import { usageLine } from "@/lib/cloudUsage";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, ExternalLink, Trash2, Undo2 } from "lucide-react";
 import { ImageCanvas } from "@/components/ImageCanvas";
@@ -233,11 +234,12 @@ export function LabelingView({ queue, index, setIndex, onExit }: {
           <Panel title="Pre-label overlays">
             {item && Object.keys(item.prelabels).length === 0 && !item.consensus.length && <p className="text-xs text-muted-foreground">No pre-labels yet. Queue a pre-label from the Browser.</p>}
             {item && Object.entries(item.prelabels).map(([name, p]) => (
-              <div key={name} className="flex items-center gap-2 text-sm">
-                <label className="flex flex-1 items-center gap-2">
+              <div key={name} className="flex items-center gap-2 text-sm" title={p.usage ? usageLine(p.usage) : p.model ?? undefined}>
+                <label className="flex flex-1 flex-wrap items-center gap-x-2">
                   <input type="checkbox" checked={!!visible[name]} onChange={(e) => setVisible({ ...visible, [name]: e.target.checked })} />
                   <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: DETECTOR_COLORS[name] }} />
                   {name} <span className="text-xs text-muted-foreground">{p.rects.length} box{p.rects.length === 1 ? "" : "es"}{p.runtime ? ` · ${p.runtime}s` : ""}</span>
+                  {p.usage && <span data-testid="layer-usage" className="basis-full pl-6 text-[11px] text-muted-foreground">{usageLine(p.usage)}</span>}
                 </label>
                 <button type="button" className="text-xs underline" onClick={() => applyRects(p.rects)}>use</button>
               </div>

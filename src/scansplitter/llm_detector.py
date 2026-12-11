@@ -25,6 +25,7 @@ OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "google/gemini-3.7-flash"
 NORMALIZED_SIZE = 1000.0
 DEFAULT_MAX_RETRIES = 2
+DEFAULT_VLM_COST_USD = 0.003  # rough per-image estimate
 _CACHE_VERSION = 1
 _CACHE_LOCKS: dict[str, threading.Lock] = {}
 _CACHE_LOCKS_GUARD = threading.Lock()
@@ -96,6 +97,48 @@ def is_openrouter_configured() -> bool:
 def openrouter_model() -> str:
     """Return the configured vision model identifier."""
     return os.environ.get("OPENROUTER_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+
+
+def vlm_cost_per_image() -> float:
+    """Rough per-page estimate shown before a one-shot run; env override for other models."""
+    try:
+        return float(os.environ.get("SCANSPLITTER_VLM_COST_PER_IMAGE", DEFAULT_VLM_COST_USD))
+    except ValueError:
+        return DEFAULT_VLM_COST_USD
+
+
+def usage_summary(response: dict[str, Any], *, detector: str, model: str, cached: bool) -> dict[str, Any]:
+    """Cost/token record for one single-request run.
+
+    ``response`` is the (possibly cached) OpenRouter body; a cache hit keeps the original
+    usage tokens but costs nothing now. ``cost_usd`` is None when OpenRouter reported none.
+    """
+    usage = response.get("usage") if isinstance(response.get("usage"), dict) else {}
+
+    def number(name: str, cast):
+        try:
+            return cast(usage[name])
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    cost = 0.0 if cached else number("cost", float)
+    return {
+        "detector": detector, "models": {"detect": model},
+        "requests": 0 if cached else 1, "cached_requests": 1 if cached else 0,
+        "tokens": {"prompt": number("prompt_tokens", int) or 0,
+                   "completion": number("completion_tokens", int) or 0},
+        "cost_usd": None if cost is None else round(cost, 6), "cached": cached,
+    }
+
+
+_LAST = threading.local()
+
+
+def pop_last_usage() -> dict[str, Any] | None:
+    """The usage of this thread's most recent ``detect_photos_openrouter`` call, once."""
+    value = getattr(_LAST, "usage", None)
+    _LAST.usage = None
+    return value
 
 
 def _image_bytes(image: Image.Image, max_dimension: int = 2048) -> bytes:
@@ -216,6 +259,7 @@ def _request_openrouter(
         "model": model,
         "temperature": 0,
         "max_tokens": 4096,
+        "usage": {"include": True},
         "messages": [
             {
                 "role": "user",
@@ -409,6 +453,7 @@ def detect_photos_openrouter(
     key = _cache_key(prepared_image, resolved_model, endpoint)
     with _lock_for_cache_key(key):
         response = _read_cache(key) if cache_enabled else None
+        cached = response is not None
         if response is None:
             response = _request_openrouter(
                 prepared_image,
@@ -423,4 +468,5 @@ def detect_photos_openrouter(
             _response_content(response)
             if cache_enabled:
                 _write_cache(key, response)
+    _LAST.usage = usage_summary(response, detector="openrouter", model=resolved_model, cached=cached)
     return _regions_from_response(response, image.size, min_area_ratio, max_area_ratio)

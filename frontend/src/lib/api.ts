@@ -1,3 +1,4 @@
+import type { CloudUsage } from "@/lib/cloudUsage";
 import type {
   BoundingBox,
   AlbumLayout,
@@ -252,8 +253,8 @@ export async function detectBoxes(
   albumLayout: AlbumLayout = "auto",
   signal?: AbortSignal,
   onProgress?: (progress: number, stage: string | null) => void
-): Promise<{ boxes: BoundingBox[] }> {
-  const result = await runJob<Pick<DetectResponse, "boxes">>(
+): Promise<{ boxes: BoundingBox[]; cloud: CloudUsage | null }> {
+  const result = await runJob<Pick<DetectResponse, "boxes" | "cloud">>(
     "detect",
     {
       session_id: sessionId,
@@ -275,6 +276,7 @@ export async function detectBoxes(
       height: b.height,
       angle: b.angle,
     })),
+    cloud: result.cloud ?? null,
   };
 }
 

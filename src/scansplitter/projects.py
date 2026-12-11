@@ -32,6 +32,7 @@ from typing import Any
 from fastapi import HTTPException
 from PIL import Image, PngImagePlugin
 
+from . import cloud_usage
 from .album_detector import detect_album_pages
 from .detector import (
     DetectedRegion,
@@ -756,6 +757,7 @@ class ProjectStore:
             progress(10, "loading scan")
             image = load_source(self._project_dir(pid) / scan["stored_file"])
             progress(25, "sending scan to OpenRouter" if settings["detection_mode"] in ("openrouter", "gridzoom") else "detecting photo regions")
+            cloud_usage.clear()
             try:
                 regions = _detect(image, settings)
             except OpenRouterConfigurationError as exc:
@@ -768,6 +770,11 @@ class ProjectStore:
                 raise JobCancelled
             fields = {"boxes": boxes, "flags": _run_confidence(boxes, image.width, image.height),
                       "detected_count": len(boxes), "status": "needs_review", "interruption": None}
+            cloud = cloud_usage.collect(settings["detection_mode"])
+            if cloud is not None:
+                fields["detection_usage"] = {**cloud, "ts": _now_iso()}
+            elif scan.get("detection_usage"):
+                fields["detection_usage"] = None  # a local re-detect replaces the old cloud run
             self._persist_scan_fields(pid, sid, fields, revision)
             return fields
         except Exception:
