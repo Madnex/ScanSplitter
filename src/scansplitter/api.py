@@ -36,11 +36,13 @@ from .detector import (
 from .detector_v7 import detect_photos_v7
 from .edge_cleanup import cleanup_photo_edges
 from .exif_handler import apply_exif_to_jpeg, create_exif_bytes, extract_exif
+from .gridzoom import detect_photos_gridzoom
 from .jobs import JobCancelled, new_artifact, registry, submit_job
 from .llm_detector import (
     OpenRouterConfigurationError,
     OpenRouterDetectionError,
     detect_photos_openrouter,
+    is_openrouter_configured,
 )
 from .models import get_model_statuses, start_model_download
 from .pdf_handler import extract_pdf_page, get_pdf_page_count
@@ -543,6 +545,12 @@ async def health_check():
     return {"status": "ok"}
 
 
+@app.get("/api/capabilities")
+async def capabilities():
+    """Optional features the UI may offer (cloud detectors need an OpenRouter key)."""
+    return {"openrouter_configured": is_openrouter_configured()}
+
+
 def _require_benchmark() -> None:
     if not benchmarking.is_enabled():
         raise HTTPException(status_code=404, detail="Benchmark UI is disabled")
@@ -759,16 +767,18 @@ def run_detect(
         detection_mode = "scansplitterv3"
     elif detection_mode in ("OpenRouter", "llm", "llm-based"):
         detection_mode = "openrouter"
+    elif detection_mode in ("grid-zoom", "grid+zoom"):
+        detection_mode = "gridzoom"
 
     from .detection import detect_regions
     if detection_mode in {"album", "album_splitter"}:
         detection_mode = "album-splitter"
-    progress_cb(35, "sending scan to OpenRouter" if detection_mode == "openrouter" else "detecting regions")
+    progress_cb(35, "sending scan to OpenRouter (grid+zoom, slow)" if detection_mode == "gridzoom" else "sending scan to OpenRouter" if detection_mode == "openrouter" else "detecting regions")
     try:
         regions = detect_regions(image, detection_mode, request.min_area / 100, request.max_area / 100,
             request.album_layout, {"scansplitterv3": detect_photos_v3, "scansplitterv4": detect_photos_v4,
                 "scansplitterv5": detect_photos_v5, "scansplitterv7": detect_photos_v7, "album-splitter": detect_album_pages,
-                "openrouter": detect_photos_openrouter})
+                "openrouter": detect_photos_openrouter, "gridzoom": detect_photos_gridzoom})
     except OpenRouterDetectionError as exc:
         raise HTTPException(status_code=503 if isinstance(exc, OpenRouterConfigurationError) else 502,
                             detail=str(exc)) from exc

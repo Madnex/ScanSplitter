@@ -47,7 +47,7 @@ export function SettingsPanel({
   isBatchDetectionPending,
   modelStatuses = null,
 }: SettingsPanelProps) {
-  const isCloudMode = settings.detectionMode === "openrouter";
+  const isCloudMode = settings.detectionMode === "openrouter" || settings.detectionMode === "gridzoom";
   const isAlbumMode = settings.detectionMode === "album-splitter";
   const itemLabel = isAlbumMode ? "page" : "photo";
   const mobileSamStatuses = [

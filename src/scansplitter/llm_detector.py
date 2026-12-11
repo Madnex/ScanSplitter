@@ -230,6 +230,18 @@ def _request_openrouter(
         ],
         "response_format": _RESPONSE_FORMAT,
     }
+    return _post_json(payload, api_key, endpoint, timeout, max_retries)
+
+
+def _post_json(
+    payload: dict[str, Any],
+    api_key: str,
+    endpoint: str,
+    timeout: float,
+    max_retries: int,
+    title: str = "ScanSplitter LLM detector",
+) -> dict[str, Any]:
+    """POST a chat-completions payload with retries; shared with the grid+zoom pipeline."""
     request = urllib.request.Request(
         endpoint,
         data=json.dumps(payload).encode("utf-8"),
@@ -237,7 +249,7 @@ def _request_openrouter(
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
             "HTTP-Referer": "https://github.com/madnex/scansplitter",
-            "X-Title": "ScanSplitter LLM detector",
+            "X-Title": title,
         },
         method="POST",
     )

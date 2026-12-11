@@ -55,6 +55,7 @@ export type DetectionMode =
   | "scansplitterv5"
   | "scansplitterv7"
   | "openrouter"
+  | "gridzoom"
   | "album-splitter";
 
 export type AlbumLayout = "auto" | "single" | "spread";

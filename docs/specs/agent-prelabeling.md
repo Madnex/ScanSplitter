@@ -250,3 +250,119 @@ clippings rule was updated first (§7).
   - Or use classical edge snapping (§6, item 4).
   - In the run, 15 of 42 pages came back "no change" or with changes under
     1%.
+
+## 9. Edge snapping results (2026-12-11)
+
+Implements the classical post-step from §6, item 4 (`src/scansplitter/edge_snap.py`,
+CLI `datasets snap`; scoring is `datasets score`). Verdict: **it is nearly
+neutral, and it does not turn Haiku into haiku_opus.**
+
+Method: on a 1600 px grayscale copy, each side of a rotated box is searched in
+a band perpendicular to the side. Rows along the middle 80% are averaged in 8
+chunks, a signed step is measured per chunk, and a column's strength is the
+35th percentile over chunks (consistent edges only). The side moves to the
+nearest local peak that is **inward** of the current side, at least 15 gray
+levels, and at least 50% of the strongest edge in the band. The box stays a
+rotated rectangle; the angle is not changed. Cost is a few ms per page.
+
+Parameters, tuned on the dev tier only (v7 and haiku dev pages; claude is
+gold-seeded, so it cannot be tuned on): `search_frac` 0.08 of sqrt(w*h)
+(max 40 px at working size), `min_strength` 15, `rel_strength` 0.5,
+`grad_halfwidth` 2, inward only.
+
+What the dev analysis showed:
+- Snapping to the strongest edge in either direction made things worse: the
+  gold edge is the strongest edge in the band only about 50% of the time
+  (sleeves, mats, soft prints). Moves improved and worsened a side about
+  equally often.
+- Gold marks the inner image, and the model and v7 boxes lean slightly
+  outward, so inward-only snapping to the nearest strong edge is the one
+  variant with a small, consistent gain.
+- Sides that are off by more than about 6% of the print size (policy or
+  interpretation differences) have no edge at the gold position, so a local
+  snap cannot repair them.
+
+Box quality before and after (same pages in both columns):
+
+| Layer | Tier | Pages | Before | After | Sides moved |
+|---|---|---|---|---|---|
+| v7 | dev (tuned) | 145 | 0.728 | 0.733 | 495/2016 |
+| haiku | dev (tuned) | 17 | 0.832 | 0.836 | 58/312 |
+| claude | dev (gold-seeded) | 143 | 0.930 | 0.923 | 446/2280 |
+| v7 | gate (once) | 72 | 0.575 | 0.575 | 220/900 |
+| haiku | gate (once) | 11 | 0.953 | 0.953 | 74/228 |
+| claude | gate (once) | 69 | 1.000 | 0.992 | 302/1388 |
+| v7 | sealed (once) | 67 | 0.552 | 0.556 | 150/936 |
+| haiku | sealed (once) | 12 | 0.934 | 0.936 | 57/216 |
+| claude | sealed (once) | 67 | 0.999 | 0.994 | 239/1172 |
+| v7 | all gold | 284 | 0.647 | 0.651 | |
+| haiku | all gold (40 pages) | 40 | 0.896 | 0.898 | |
+| claude | all gold | 279 | 0.964 | 0.957 | |
+| haiku_opus | all gold (40 pages) | 40 | 0.942 | | |
+
+- Haiku moves +0.002 against the +0.046 that the Opus edge pass gives.
+- v7 gains about +0.004. Its remaining error is mostly count and large
+  misplacements, not edge position.
+- Claude is already on the edges (its gold was seeded from it), so every move
+  is a loss against that gold: -0.007 overall. Do not snap a strong model's
+  boxes.
+- Layers `v7_snap`, `haiku_snap` and `claude_snap` are in the catalog for all
+  tiers (model `edge_snap(<source>)`).
+- Conclusion: a classical per-side snap is not a substitute for the model
+  edge pass. The remaining lever is the selective Opus refine on risky pages
+  (§8.1), or perspective-aware (non-rectangular) boxes for sleeved prints.
+
+## 10. Try it: the scripted pipeline (`gridzoom`)
+
+`src/scansplitter/gridzoom.py` rebuilds the §5 "cheaper variant" as code. It
+uses the same renderer as `scripts/label_tool.py` (which now imports it) and the
+brief's target definition, including the halftone-clipping rule.
+
+Pipeline per page: one overview call (whole page, yellow grid, red labels in
+original pixels, 1500 px) returns JSON corner quads; the quads are then refined
+on zoomed crops (quad bounds + 8% + 15 px, 1100 px, finer grid, quad in
+magenta), up to 6 crops per request, `temperature 0`, JSON response format
+(retried without it if the model rejects it). A second refine round runs only
+for prints whose corners moved by more than 1% of the print size
+(`GridZoomOptions.extra_rounds`, default 1; `batch_size`, `move_threshold`).
+Crops the model flags "not a print" are dropped. `cv2.minAreaRect` of each quad
+gives the rotated rectangle. About 2 requests per page; per-call tokens, cost
+(when OpenRouter reports it) and runtime are stored with the layer. Responses
+use the existing OpenRouter cache, keyed on prompt, model and images, so a
+repeat run costs nothing.
+
+**Setup.** Export the key in the shell that starts ScanSplitter (the app does
+not read `.env` itself; `set -a; source .env; set +a` works):
+
+```bash
+export OPENROUTER_API_KEY=sk-or-...
+export SCANSPLITTER_GRIDZOOM_MODEL=anthropic/claude-opus-5.5        # overview; default: OPENROUTER_MODEL
+export SCANSPLITTER_GRIDZOOM_REFINE_MODEL=anthropic/claude-opus-5.5 # refine; default: the overview model
+export SCANSPLITTER_GRIDZOOM_COST_PER_IMAGE=0.09                     # estimate shown before a run
+```
+
+Use a cheap overview model and a strong refine model to cut cost (§6, item 2).
+The $0.09 default is the earlier Opus 5.5 figure; cheaper models cost far less.
+
+**Dataset CLI.** Writes layer `gridzoom`; it never changes gold or silver.
+
+```bash
+# See exactly what would be sent (overview image, prompts, v7-seeded refine crops). No API call.
+uv run scansplitter datasets gridzoom --tier dev --limit 2 --dry-run --out ./gz-dry
+# Real run: first call prints the plan and the count; repeat with --confirm N.
+uv run scansplitter datasets gridzoom --ids dev_ids.txt --model M --refine-model M2
+uv run scansplitter datasets gridzoom --ids dev_ids.txt --confirm 42
+uv run scansplitter datasets score --layers gridzoom      # compare against gold
+```
+
+Options: `--ids FILE` (ids or prefixes, one per line), `--tier`, `--model`,
+`--refine-model`, `--limit`, `--opt-in-private` (private items are otherwise
+never sent). Items that already have a `gridzoom` layer are skipped.
+
+**UI.**
+- Datasets, "Queue pre-label": tick "Grid + zoom via OpenRouter". It shows the
+  same count, cost estimate, private opt-in and confirmation as the VLM option.
+- Quick and Projects: when the server has `OPENROUTER_API_KEY`, the detection
+  menu offers "Cloud AI · Grid + zoom (slower, more precise)". It sends the
+  complete scan to OpenRouter, costs money (about 2 requests per page) and takes
+  tens of seconds per page.

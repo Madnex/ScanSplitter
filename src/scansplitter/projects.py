@@ -42,6 +42,7 @@ from .detector import (
 )
 from .detector_v7 import detect_photos_v7
 from .edge_cleanup import cleanup_photo_edges
+from .gridzoom import detect_photos_gridzoom
 from .jobs import JobCancelled, new_artifact, registry, submit_job
 from .llm_detector import (
     OpenRouterConfigurationError,
@@ -99,6 +100,7 @@ DETECTION_MODES = {
     "scansplitterv5",
     "scansplitterv7",
     "openrouter",
+    "gridzoom",
     "album-splitter",
 }
 
@@ -417,7 +419,7 @@ class ProjectStore:
                                 status_code=400,
                                 detail=(
                                     "detection_mode must be one of: scansplitterv7, scansplitterv5, "
-                                    "scansplitterv4, scansplitterv3, openrouter, "
+                                    "scansplitterv4, scansplitterv3, openrouter, gridzoom, "
                                     "album-splitter"
                                 ),
                             )
@@ -753,7 +755,7 @@ class ProjectStore:
         try:
             progress(10, "loading scan")
             image = load_source(self._project_dir(pid) / scan["stored_file"])
-            progress(25, "sending scan to OpenRouter" if settings["detection_mode"] == "openrouter" else "detecting photo regions")
+            progress(25, "sending scan to OpenRouter" if settings["detection_mode"] in ("openrouter", "gridzoom") else "detecting photo regions")
             try:
                 regions = _detect(image, settings)
             except OpenRouterConfigurationError as exc:
@@ -1187,7 +1189,7 @@ def _detect(image: Image.Image, settings: dict) -> list[DetectedRegion]:
         settings.get("max_area_ratio", 80) / 100, settings.get("album_layout", "auto"), {
             "scansplitterv3": detect_photos_v3, "scansplitterv4": detect_photos_v4,
             "scansplitterv5": detect_photos_v5, "scansplitterv7": detect_photos_v7, "album-splitter": detect_album_pages,
-            "openrouter": detect_photos_openrouter,
+            "openrouter": detect_photos_openrouter, "gridzoom": detect_photos_gridzoom,
         })
 
 

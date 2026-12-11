@@ -8,7 +8,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import export, imports, prelabel
+from . import export, gridzoom_run, imports, prelabel
+from . import score as score_mod
+from . import snap as snap_mod
 from .catalog import CatalogError, get_catalog
 
 
@@ -32,6 +34,15 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
                      help="allow private items to be sent to the VLM")
     pre.add_argument("--confirm-vlm", type=int, metavar="N",
                      help="required for vlm: the exact number of images to be sent")
+
+    gz = sub.add_parser("gridzoom", help="Grid+zoom OpenRouter pre-labels into layer 'gridzoom' (paid)")
+    gridzoom_run.add_arguments(gz)
+
+    sc = sub.add_parser("score", help="Score prelabel layers against gold (read-only)")
+    score_mod.add_score_arguments(sc)
+
+    sn = sub.add_parser("snap", help="Edge-snap a prelabel layer into another layer")
+    snap_mod.add_snap_arguments(sn)
 
     st = sub.add_parser("stats", help="Counts, targets and gaps")
     st.add_argument("--json", action="store_true")
@@ -94,6 +105,12 @@ def run(args: argparse.Namespace) -> int:
                 lambda: False)
             print(file=sys.stderr)
             print(json.dumps(result, indent=1))
+        elif args.datasets_command == "gridzoom":
+            return gridzoom_run.run(catalog, args)
+        elif args.datasets_command == "score":
+            return score_mod.run_score(catalog, args)
+        elif args.datasets_command == "snap":
+            return snap_mod.run_snap(catalog, args)
         elif args.datasets_command == "stats":
             stats = catalog.stats()
             print(json.dumps(stats, indent=1)) if args.json else _print_stats(stats)

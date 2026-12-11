@@ -32,6 +32,15 @@ describe("ProjectCloudDisclosure", () => {
   });
 });
 
+describe("ProjectCloudDisclosure grid + zoom", () => {
+  it("warns that grid + zoom is paid and slow", () => {
+    const html = renderToStaticMarkup(<ProjectCloudDisclosure gridzoom />);
+
+    expect(html).toContain("paid API");
+    expect(html).toContain("tens of seconds");
+  });
+});
+
 describe("ProjectDetectionControls", () => {
   it("keeps pending detection as the safe default", () => {
     const html = renderToStaticMarkup(

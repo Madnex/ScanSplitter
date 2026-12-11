@@ -17,6 +17,7 @@ from typing import Any
 
 from PIL import Image
 
+from .. import gridzoom
 from ..benchmark_metrics import best_pairs
 from ..llm_detector import is_openrouter_configured, openrouter_model
 from .catalog import Catalog, CatalogError
@@ -24,7 +25,11 @@ from .catalog import Catalog, CatalogError
 SILVER_IOU = 0.90
 SEED_IOU = 0.50
 AGREEMENT_DETECTORS = ("v7", "v5", "vlm")  # "project" boxes are not a detector
-DETECTOR_MODES = {"v7": "scansplitterv7", "v5": "scansplitterv5", "vlm": "openrouter"}
+DETECTOR_MODES = {"v7": "scansplitterv7", "v5": "scansplitterv5", "vlm": "openrouter",
+                  "gridzoom": "gridzoom"}
+# Detectors that send the image to an external API: they need the privacy opt-in, a count
+# confirmation, and are not part of the silver agreement (gridzoom is its own layer).
+EXTERNAL_DETECTORS = ("vlm", "gridzoom")
 DEFAULT_VLM_COST_USD = 0.003  # rough per-image estimate; override with the env variable
 Progress = Callable[[int, str], None]
 
@@ -106,22 +111,47 @@ def vlm_cost_per_image() -> float:
         return DEFAULT_VLM_COST_USD
 
 
-def vlm_plan(catalog: Catalog, ids: list[str], opt_in_private: bool) -> dict[str, Any]:
-    """Count and cost preview shown to the user before any VLM run."""
-    eligible = blocked = 0
+def _external_cost(name: str) -> float:
+    return gridzoom.gridzoom_cost_per_image() if name == "gridzoom" else vlm_cost_per_image()
+
+
+def _external_model(name: str) -> str:
+    if name != "gridzoom":
+        return openrouter_model()
+    overview, refine = gridzoom.gridzoom_model(), gridzoom.gridzoom_refine_model()
+    return overview if overview == refine else f"{overview}+{refine}"
+
+
+def vlm_plan(catalog: Catalog, ids: list[str], opt_in_private: bool,
+             detectors: tuple[str, ...] = ("vlm",)) -> dict[str, Any]:
+    """Count and cost preview shown to the user before any external (paid) run.
+
+    ``eligible`` counts (item, detector) runs, which is the number to confirm; a gridzoom
+    run is about two requests per page and is priced by its own estimate.
+    """
+    names = [d for d in EXTERNAL_DETECTORS if d in detectors] or ["vlm"]
+    eligible = {n: 0 for n in names}
+    blocked = 0
     for item_id in ids:
         item = catalog.get_item(item_id)
         if item["privacy"] == "private" and not opt_in_private:
             blocked += 1
-        elif "vlm" not in item["prelabels"]:
-            eligible += 1
+            continue
+        for name in names:
+            if name not in item["prelabels"]:
+                eligible[name] += 1
+    total = sum(eligible.values())
+    cost = sum(eligible[n] * _external_cost(n) for n in names)
     return {
-        "model": openrouter_model(), "configured": is_openrouter_configured(),
-        "eligible": eligible, "blocked_private": blocked,
-        "cost_per_image_usd": vlm_cost_per_image(),
-        "estimated_cost_usd": round(eligible * vlm_cost_per_image(), 4),
-        "opt_in_private": opt_in_private,
-        "note": "Estimate only; images already in the OpenRouter cache cost nothing.",
+        "model": " / ".join(_external_model(n) for n in names),
+        "configured": is_openrouter_configured(),
+        "eligible": total, "blocked_private": blocked,
+        "cost_per_image_usd": round(cost / total, 4) if total else _external_cost(names[0]),
+        "estimated_cost_usd": round(cost, 4),
+        "opt_in_private": opt_in_private, "detectors": names,
+        "note": "Estimate only; images already in the OpenRouter cache cost nothing."
+                + (" Gridzoom makes about 2 requests per page and takes tens of seconds."
+                   if "gridzoom" in names else ""),
     }
 
 
@@ -133,7 +163,8 @@ def prelabel_item(
     if unknown:
         raise CatalogError(f"unknown detectors {unknown}; expected {sorted(DETECTOR_MODES)}")
     item = catalog.get_item(item_id)
-    if "vlm" in detectors and item["privacy"] == "private" and not opt_in_private:
+    if any(d in EXTERNAL_DETECTORS for d in detectors) and item["privacy"] == "private" \
+            and not opt_in_private:
         raise PrivacyError(
             f"item {item_id[:8]} is private; VLM pre-labeling needs the per-run private opt-in"
         )
@@ -144,14 +175,24 @@ def prelabel_item(
     fresh: dict[str, Any] = {}
     for name in detectors:
         start = time.perf_counter()
+        gridzoom.pop_last_result()
         regions = detect(name, image)
         fresh[name] = {
             "rects": [region_to_rect(r) for r in regions],
             "runtime": round(time.perf_counter() - start, 3),
-            "model": openrouter_model() if name == "vlm" else DETECTOR_MODES[name],
+            "model": _external_model(name) if name in EXTERNAL_DETECTORS else DETECTOR_MODES[name],
             "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
+        if name == "gridzoom":
+            run = gridzoom.pop_last_result()
+            if run is not None:
+                fresh[name]["note"] = run.page_note
+                fresh[name]["usage"] = run.summary()
     merged = {**item["prelabels"], **fresh}
+    if not any(n in merged for n in AGREEMENT_DETECTORS):
+        # e.g. a gridzoom-only run: nothing to compare, keep what the item already has.
+        return catalog.apply_prelabels(
+            item_id, fresh, item["disagreement"], item["consensus"], None, clear_silver=False)
     agreement = compute_agreement({
         n: merged[n]["rects"] for n in AGREEMENT_DETECTORS if n in merged})
     silver_rects = None
@@ -168,9 +209,10 @@ def run_prelabel(
     confirm_vlm_count: int | None, progress: Progress, cancelled: Callable[[], bool],
 ) -> dict[str, Any]:
     """Job worker body. Validates the VLM confirmation before touching anything."""
-    use_vlm = "vlm" in detectors
+    external = [d for d in EXTERNAL_DETECTORS if d in detectors]
+    use_vlm = bool(external)
     if use_vlm:
-        plan = vlm_plan(catalog, ids, opt_in_private)
+        plan = vlm_plan(catalog, ids, opt_in_private, tuple(external))
         if not plan["configured"]:
             raise CatalogError("OPENROUTER_API_KEY is not configured")
         if confirm_vlm_count != plan["eligible"]:
@@ -186,10 +228,10 @@ def run_prelabel(
         names = list(detectors)
         item = catalog.get_item(item_id)
         if use_vlm and item["privacy"] == "private" and not opt_in_private:
-            names.remove("vlm")
+            names = [n for n in names if n not in EXTERNAL_DETECTORS]
             skipped_private += 1
-        if use_vlm and "vlm" in names and "vlm" in item["prelabels"]:
-            names.remove("vlm")  # already paid for; the plan did not count it either
+        # Already paid for; the plan did not count those either.
+        names = [n for n in names if n not in EXTERNAL_DETECTORS or n not in item["prelabels"]]
         if not names:
             continue
         try:

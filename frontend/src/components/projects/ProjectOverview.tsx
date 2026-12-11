@@ -1,5 +1,6 @@
 import { ProjectExportDialog } from "./ProjectExportDialog";
 import { DetectionControls } from "@/components/DetectionControls";
+import { useOpenRouterConfigured } from "@/lib/capabilities";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArrowLeft, BookOpen, Download, PlayCircle, RefreshCw, SlidersHorizontal, Tags, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ interface ProjectDetectorSelectProps {
 }
 
 export function ProjectDetectorSelect({ value, disabled, onChange }: ProjectDetectorSelectProps) {
+  const openRouterConfigured = useOpenRouterConfigured();
   return (
     <label className="flex items-center gap-2 text-xs text-muted-foreground">
       Detector
@@ -53,6 +55,7 @@ export function ProjectDetectorSelect({ value, disabled, onChange }: ProjectDete
         <option value="scansplitterv5">ScanSplitterv5</option>
         <option value="scansplitterv4">ScanSplitterv4</option>
         <option value="openrouter">Cloud AI · OpenRouter</option>
+        {(openRouterConfigured || value === "gridzoom") && <option value="gridzoom">Cloud AI · Grid + zoom (slower, paid)</option>}
         <option value="album-splitter">Album Splitter</option>
         <option value="scansplitterv3">ScanSplitterv3</option>
       </select>
@@ -60,10 +63,11 @@ export function ProjectDetectorSelect({ value, disabled, onChange }: ProjectDete
   );
 }
 
-export function ProjectCloudDisclosure() {
+export function ProjectCloudDisclosure({ gridzoom = false }: { gridzoom?: boolean } = {}) {
   return (
     <p role="note" className="mb-4 border-l-2 border-amber-500/50 pl-3 text-xs leading-relaxed text-muted-foreground">
       Cloud AI sends each complete scan to OpenRouter and its model provider. Successful coordinate responses are cached locally to avoid repeat charges.
+      {gridzoom && " Grid + zoom calls a paid API about twice per page and takes tens of seconds per page."}
     </p>
   );
 }
@@ -328,7 +332,7 @@ export function ProjectOverview({ projectId, onBack, onReview, showToast }: Proj
 
       {scans.some(scan => scan.source_integrity === "legacy_derivative") && <p role="status" className="mb-3 rounded border p-3 text-sm">This project contains legacy imports. Only processed copies were retained. Re-import the original files for archival output; existing edits remain available.</p>}
       <p className="mb-3 text-xs text-muted-foreground">1. Upload scans → 2. Review each crop → 3. Export reviewed photos</p>
-      {project.settings.detection_mode === "openrouter" && <ProjectCloudDisclosure />}
+      {(project.settings.detection_mode === "openrouter" || project.settings.detection_mode === "gridzoom") && <ProjectCloudDisclosure gridzoom={project.settings.detection_mode === "gridzoom"} />}
 
       {showRestoration && (
         <section className="mb-4 rounded-lg bg-muted/45 px-4 py-3" aria-labelledby="restoration-heading">

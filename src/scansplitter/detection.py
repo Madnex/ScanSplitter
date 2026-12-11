@@ -4,6 +4,7 @@ from PIL import Image
 from .album_detector import detect_album_pages
 from .detector import detect_photos_v3, detect_photos_v4, detect_photos_v5
 from .detector_v7 import detect_photos_v7
+from .gridzoom import detect_photos_gridzoom
 from .llm_detector import detect_photos_openrouter
 
 
@@ -11,7 +12,7 @@ def detect_regions(image: Image.Image, mode: str, min_ratio: float = .02,
                    max_ratio: float = .8, album_layout: str = "auto", overrides: dict | None = None):
     detectors = {"scansplitterv3": detect_photos_v3, "scansplitterv4": detect_photos_v4,
                  "scansplitterv5": detect_photos_v5, "scansplitterv7": detect_photos_v7, "album-splitter": detect_album_pages,
-                 "openrouter": detect_photos_openrouter}
+                 "openrouter": detect_photos_openrouter, "gridzoom": detect_photos_gridzoom}
     detectors.update(overrides or {})
     if mode not in detectors:
         raise ValueError("detection_mode must be one of: " + ", ".join(detectors))

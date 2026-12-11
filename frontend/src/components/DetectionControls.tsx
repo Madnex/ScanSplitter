@@ -1,5 +1,6 @@
 import { useId } from "react";
 import type { DetectionSettings } from "@/types";
+import { useOpenRouterConfigured } from "@/lib/capabilities";
 
 /** Same settings and labels for temporary and persistent scans. */
 export function DetectionControls({ settings, onChange, disabled = false }: {
@@ -7,7 +8,9 @@ export function DetectionControls({ settings, onChange, disabled = false }: {
 }) {
   const id = useId();
   const album = settings.detectionMode === "album-splitter";
-  const cloud = settings.detectionMode === "openrouter";
+  const gridzoom = settings.detectionMode === "gridzoom";
+  const cloud = settings.detectionMode === "openrouter" || gridzoom;
+  const openRouterConfigured = useOpenRouterConfigured();
   const update = (patch: Partial<DetectionSettings>) => onChange({ ...settings, ...patch });
   const selectClass = "mt-2 h-11 min-w-0 w-full rounded-md border bg-background px-3 text-base";
   return <fieldset disabled={disabled} className="min-w-0 space-y-4 text-base leading-relaxed disabled:opacity-60">
@@ -17,11 +20,11 @@ export function DetectionControls({ settings, onChange, disabled = false }: {
     </select></label>
     {album ? <label className="block">Page layout<select className={selectClass} value={settings.albumLayout} onChange={e => update({ albumLayout: e.target.value as DetectionSettings["albumLayout"] })}>
       <option value="auto">Auto-detect layout</option><option value="single">One physical page</option><option value="spread">Two-page spread</option>
-    </select></label> : <label className="block">Detection<select className={selectClass} value={cloud ? "cloud" : "local"} onChange={e => update({ detectionMode: e.target.value === "cloud" ? "openrouter" : "scansplitterv5" })}>
-      <option value="local">Local · Recommended</option><option value="cloud">Cloud AI</option>
+    </select></label> : <label className="block">Detection<select className={selectClass} value={gridzoom ? "gridzoom" : cloud ? "cloud" : "local"} onChange={e => update({ detectionMode: e.target.value === "gridzoom" ? "gridzoom" : e.target.value === "cloud" ? "openrouter" : "scansplitterv5" })}>
+      <option value="local">Local · Recommended</option><option value="cloud">Cloud AI</option>{(openRouterConfigured || gridzoom) && <option value="gridzoom">Cloud AI · Grid + zoom (slower, more precise)</option>}
     </select></label>}
     {album && <p className="text-sm text-muted-foreground">Album pages are detected locally.</p>}
-    {cloud && <p className="border-l-2 border-amber-500 pl-2 text-sm text-muted-foreground">The complete scan is sent to OpenRouter and its model provider.</p>}
+    {cloud && <p className="border-l-2 border-amber-500 pl-2 text-sm text-muted-foreground">The complete scan is sent to OpenRouter and its model provider.{gridzoom && " Grid + zoom calls a paid API about twice per page and takes tens of seconds per page."}</p>}
     <label className="flex items-center gap-3"><input className="size-4 shrink-0" type="checkbox" checked={settings.autoDetect} onChange={e => update({ autoDetect: e.target.checked })} />{cloud ? "Send new uploads to Cloud AI automatically" : "Auto-detect on upload"}</label>
     <label className="flex items-center gap-3"><input className="size-4 shrink-0" type="checkbox" checked={settings.autoRotate} onChange={e => update({ autoRotate: e.target.checked })} />Auto-rotate {album ? "pages" : "photos"}</label>
     {!album && <details className="border-t pt-4"><summary className="cursor-pointer font-medium">Advanced photo settings</summary><div className="mt-4 space-y-4">

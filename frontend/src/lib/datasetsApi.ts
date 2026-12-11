@@ -85,7 +85,7 @@ export const datasetsApi = {
 export interface PrelabelBody {
   ids?: string[];
   filters?: Record<string, unknown>;
-  detectors: ("v7" | "v5" | "vlm")[];
+  detectors: ("v7" | "v5" | "vlm" | "gridzoom")[];
   opt_in_private?: boolean;
   confirm_vlm_count?: number;
 }

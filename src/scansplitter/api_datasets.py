@@ -272,7 +272,7 @@ def start_import(request: ImportRequest) -> dict[str, str]:
 class PrelabelRequest(BaseModel):
     ids: list[str] | None = None
     filters: dict[str, Any] | None = None
-    detectors: list[Literal["v7", "v5", "vlm"]] = ["v7", "v5"]
+    detectors: list[Literal["v7", "v5", "vlm", "gridzoom"]] = ["v7", "v5"]
     opt_in_private: bool = False
     confirm_vlm_count: int | None = None
 
@@ -283,12 +283,18 @@ def _target_ids(request: PrelabelRequest) -> list[str]:
     return _catalog().item_ids(request.filters or {}, "id", limit=20000)
 
 
+def _external(request: PrelabelRequest) -> list[str]:
+    return [d for d in prelabel.EXTERNAL_DETECTORS if d in request.detectors]
+
+
 @router.post("/prelabel/plan")
 def prelabel_plan(request: PrelabelRequest) -> dict[str, Any]:
     ids = _target_ids(request)
-    plan = _guard(lambda: prelabel.vlm_plan(_catalog(), ids, request.opt_in_private))
+    external = _external(request)
+    plan = _guard(lambda: prelabel.vlm_plan(
+        _catalog(), ids, request.opt_in_private, tuple(external) or ("vlm",)))
     return {"items": len(ids), "detectors": request.detectors, "vlm": plan,
-            "uses_vlm": "vlm" in request.detectors}
+            "uses_vlm": bool(external)}
 
 
 @router.post("/prelabel", status_code=202)
@@ -297,8 +303,10 @@ def start_prelabel(request: PrelabelRequest) -> dict[str, str]:
     ids = _target_ids(request)
     if not ids:
         raise HTTPException(status_code=400, detail="no items selected")
-    if "vlm" in request.detectors:
-        plan = _guard(lambda: prelabel.vlm_plan(catalog, ids, request.opt_in_private))
+    external = _external(request)
+    if external:
+        plan = _guard(lambda: prelabel.vlm_plan(
+            catalog, ids, request.opt_in_private, tuple(external)))
         if not plan["configured"]:
             raise HTTPException(status_code=400, detail="OPENROUTER_API_KEY is not configured")
         if request.confirm_vlm_count != plan["eligible"]:

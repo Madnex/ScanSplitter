@@ -16,6 +16,8 @@ export function PrelabelDialog({ target, count: initialCount, onClose, onDone }:
   const [v7, setV7] = useState(true);
   const [v5, setV5] = useState(true);
   const [vlm, setVlm] = useState(false);
+  const [gridzoom, setGridzoom] = useState(false);
+  const external = vlm || gridzoom;
   const [optInPrivate, setOptInPrivate] = useState(false);
   const [plan, setPlan] = useState<Awaited<ReturnType<typeof datasetsApi.prelabelPlan>> | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
@@ -23,20 +25,21 @@ export function PrelabelDialog({ target, count: initialCount, onClose, onDone }:
   const { job, error, running, start } = useJobRunner(onDone);
   const targetKey = JSON.stringify(target);
 
-  const detectors = [v7 && "v7", v5 && "v5", vlm && "vlm"].filter(Boolean) as ("v7" | "v5" | "vlm")[];
+  const detectors = [v7 && "v7", v5 && "v5", vlm && "vlm", gridzoom && "gridzoom"].filter(Boolean) as PrelabelBody["detectors"];
   const body: PrelabelBody = { ...target, detectors, opt_in_private: optInPrivate };
 
   useEffect(() => {
-    if (!vlm) return;
+    if (!vlm && !gridzoom) return;
     let cancelled = false;
-    datasetsApi.prelabelPlan({ ...(JSON.parse(targetKey) as typeof target), detectors: ["vlm"], opt_in_private: optInPrivate })
+    const planned = [vlm && "vlm", gridzoom && "gridzoom"].filter(Boolean) as PrelabelBody["detectors"];
+    datasetsApi.prelabelPlan({ ...(JSON.parse(targetKey) as typeof target), detectors: planned, opt_in_private: optInPrivate })
       .then((value) => { if (!cancelled) { setPlan(value); setPlanError(null); setConfirmed(false); } })
       .catch((reason: unknown) => { if (!cancelled) setPlanError(reason instanceof Error ? reason.message : String(reason)); });
     return () => { cancelled = true; };
-  }, [vlm, optInPrivate, targetKey]);
+  }, [vlm, gridzoom, optInPrivate, targetKey]);
 
-  const vlmPlan = vlm ? plan?.vlm : undefined;
-  const canRun = detectors.length > 0 && !running && (!vlm || (vlmPlan?.configured && confirmed && vlmPlan.eligible > 0));
+  const vlmPlan = external ? plan?.vlm : undefined;
+  const canRun = detectors.length > 0 && !running && (!external || (vlmPlan?.configured && confirmed && vlmPlan.eligible > 0));
 
   return (
     <Modal title="Queue pre-label" onClose={onClose} className="max-w-lg">
@@ -48,8 +51,9 @@ export function PrelabelDialog({ target, count: initialCount, onClose, onDone }:
         <label className="flex items-center gap-2"><input type="checkbox" checked={v7} onChange={(e) => setV7(e.target.checked)} /> v7 (default detector, runs locally)</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={v5} onChange={(e) => setV5(e.target.checked)} /> v5 (runs locally)</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={vlm} onChange={(e) => setVlm(e.target.checked)} /> VLM via OpenRouter (external, costs money)</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={gridzoom} onChange={(e) => setGridzoom(e.target.checked)} /> Grid + zoom via OpenRouter (layer "gridzoom"; external, costs money, about 2 requests and tens of seconds per page)</label>
       </div>
-      {vlm && (
+      {external && (
         <div className="mt-3 space-y-2">
           {planError && <Notice tone="error">{planError}</Notice>}
           {vlmPlan && !vlmPlan.configured && <Notice tone="error">OPENROUTER_API_KEY is not configured on the server.</Notice>}
@@ -72,7 +76,7 @@ export function PrelabelDialog({ target, count: initialCount, onClose, onDone }:
       <div className="mt-4"><JobStatus job={job} error={error} running={running} /></div>
       <div className="mt-5 flex justify-end gap-2">
         <Button variant="outline" onClick={onClose}>{job?.status === "succeeded" ? "Close" : "Cancel"}</Button>
-        <Button disabled={!canRun} onClick={() => start(() => datasetsApi.startPrelabel({ ...body, confirm_vlm_count: vlm ? vlmPlan?.eligible : undefined }))}>
+        <Button disabled={!canRun} onClick={() => start(() => datasetsApi.startPrelabel({ ...body, confirm_vlm_count: external ? vlmPlan?.eligible : undefined }))}>
           Run pre-label
         </Button>
       </div>
