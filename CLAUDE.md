@@ -70,6 +70,8 @@ ScanSplitter detects and extracts multiple photos from scanned images using Open
 - `cli.py` - Subcommands: `api` (web UI), `process` (batch CLI). Binding to
   a non-loopback host sets local mode off: endpoints that touch the host
   filesystem (`/api/select-directory`, `/api/export-local`) return 403
+  In local mode every request must address a loopback host name
+  (`localhost`, `127.0.0.1`, `::1`), else 400, to block DNS rebinding
 
 **Conventions:**
 - Endpoints are sync `def` (FastAPI threadpool) because the work is

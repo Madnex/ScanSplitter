@@ -13,9 +13,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
@@ -119,6 +119,28 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Host names a loopback-bound server answers to. "testserver" is the Starlette
+# TestClient host. Anything else in local mode is most likely a DNS-rebinding
+# page trying to reach the local filesystem endpoints or spend the user's
+# OpenRouter key through a name that resolves to 127.0.0.1.
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1", "testserver"}
+
+
+def _host_name(host_header: str) -> str:
+    host = host_header.strip().lower()
+    if host.startswith("["):  # [::1]:8000
+        return host[1:].split("]", 1)[0]
+    return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+
+
+@app.middleware("http")
+async def reject_foreign_hosts(request: Request, call_next):
+    """In local mode, only serve requests addressed to a loopback host name."""
+    if _local_features_enabled():
+        if _host_name(request.headers.get("host", "")) not in _LOOPBACK_HOSTS:
+            return PlainTextResponse("Invalid host header", status_code=400)
+    return await call_next(request)
 
 
 # --- Pydantic Models ---
