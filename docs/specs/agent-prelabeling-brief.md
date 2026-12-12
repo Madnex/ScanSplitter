@@ -7,7 +7,7 @@ speed. Do the work yourself; do not start subagents.
 
 ## Tool (local only, no network)
 
-Run every command from `/Users/jan/Development/ScanSplitter`, with this
+Run every command from the repository root, with this
 environment variable set:
 
 ```

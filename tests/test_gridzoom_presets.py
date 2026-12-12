@@ -83,7 +83,7 @@ def test_default_presets_and_models(env):
     assert gridzoom_presets.default_preset_id() == "opus"
     mixed = gridzoom_presets.resolve_preset("haiku-opus")
     assert (mixed.overview, mixed.refine) == (HAIKU, OPUS)
-    assert mixed.label == "Haiku finds, Opus refines"
+    assert mixed.label == "Haiku 5.5 + Opus 5.5"
     assert gridzoom_presets.resolve_preset(None).id == "opus"
     assert gridzoom.gridzoom_model() == gridzoom.gridzoom_refine_model() == OPUS
 
@@ -183,7 +183,7 @@ def test_capabilities_payload_lists_presets(env):
     presets = {p["id"]: p for p in data["presets"]}
     assert list(presets) == ["opus", "sonnet", "haiku", "haiku-opus"]
     assert presets["haiku-opus"]["models"] == {"overview": HAIKU, "refine": OPUS}
-    assert presets["opus"]["label"] == "Opus 5.5 (most accurate)"
+    assert presets["opus"]["label"] == "Opus 5.5"
     assert all(p["estimated_cost_per_page_usd"] > 0 for p in presets.values())
     assert data["estimated_cost_per_page_usd"] == presets["opus"]["estimated_cost_per_page_usd"]
     assert cloud_usage.describe()["gridzoom"]["default_preset"] == "opus"

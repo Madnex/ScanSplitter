@@ -64,7 +64,7 @@ export function usageLine(usage: CloudUsage): string {
   return parts.join(" · ");
 }
 
-/** "Opus 5.5 (most accurate) · ~$0.090 / page" */
+/** "Opus 5.5 · ~$0.090 / page" */
 export function presetOptionLabel(preset: GridZoomPreset): string {
   return `${preset.label} · ~${formatUsd(preset.estimated_cost_per_page_usd)} / page`;
 }

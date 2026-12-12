@@ -348,10 +348,10 @@ a backend allowlist (`src/scansplitter/gridzoom_presets.py`); an unknown id is a
 
 | id | overview | refine | label |
 |---|---|---|---|
-| `opus` | `anthropic/claude-opus-5.5` | same | Opus 5.5 (most accurate) |
-| `sonnet` | `anthropic/claude-sonnet-5.5` | same | Sonnet 5.5 (untested) |
-| `haiku` | `anthropic/claude-haiku-5.5` | same | Haiku 5.5 (cheapest, looser edges) |
-| `haiku-opus` | Haiku | Opus | Haiku finds, Opus refines |
+| `opus` | `anthropic/claude-opus-5.5` | same | Opus 5.5 |
+| `sonnet` | `anthropic/claude-sonnet-5.5` | same | Sonnet 5.5 |
+| `haiku` | `anthropic/claude-haiku-5.5` | same | Haiku 5.5 |
+| `haiku-opus` | Haiku | Opus | Haiku 5.5 + Opus 5.5 |
 
 If `SCANSPLITTER_GRIDZOOM_MODEL` / `_REFINE_MODEL` are set and match no preset, a
 `custom` preset ("Server default") carries them. The default selection

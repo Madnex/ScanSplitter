@@ -19,13 +19,13 @@ describe("cloud usage display", () => {
     const info = {
       models: { overview: "o", refine: "o" }, estimated_cost_per_page_usd: 0.09, default_preset: "opus",
       presets: [
-        { id: "opus", label: "Opus 5.5 (most accurate)", models: { overview: "o", refine: "o" }, estimated_cost_per_page_usd: 0.09 },
-        { id: "haiku", label: "Haiku 5.5 (cheapest, looser edges)", models: { overview: "h", refine: "h" }, estimated_cost_per_page_usd: 0.0023 },
+        { id: "opus", label: "Opus 5.5", models: { overview: "o", refine: "o" }, estimated_cost_per_page_usd: 0.09 },
+        { id: "haiku", label: "Haiku 5.5", models: { overview: "h", refine: "h" }, estimated_cost_per_page_usd: 0.0023 },
       ],
     };
     const html = renderToStaticMarkup(<GridZoomPresetSelect info={info} value="haiku" onChange={() => undefined} />);
-    expect(html).toContain("Opus 5.5 (most accurate) · ~$0.090 / page");
-    expect(html).toContain("Haiku 5.5 (cheapest, looser edges) · ~$0.002 / page");
+    expect(html).toContain("Opus 5.5 · ~$0.090 / page");
+    expect(html).toContain("Haiku 5.5 · ~$0.002 / page");
     expect(html).toMatch(/<option value="haiku" selected/);
     // an unknown remembered id falls back to the server default
     expect(renderToStaticMarkup(<GridZoomPresetSelect info={info} value="gone" onChange={() => undefined} />)).toMatch(/<option value="opus" selected/);

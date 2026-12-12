@@ -57,10 +57,10 @@ class Preset:
 
 
 PRESETS: tuple[Preset, ...] = (
-    Preset("opus", "Opus 5.5 (most accurate)", OPUS, OPUS),
-    Preset("sonnet", "Sonnet 5.5 (untested)", SONNET, SONNET),
-    Preset("haiku", "Haiku 5.5 (cheapest, looser edges)", HAIKU, HAIKU),
-    Preset("haiku-opus", "Haiku finds, Opus refines", HAIKU, OPUS),
+    Preset("opus", "Opus 5.5", OPUS, OPUS),
+    Preset("sonnet", "Sonnet 5.5", SONNET, SONNET),
+    Preset("haiku", "Haiku 5.5", HAIKU, HAIKU),
+    Preset("haiku-opus", "Haiku 5.5 + Opus 5.5", HAIKU, OPUS),
 )
 
 
