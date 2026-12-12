@@ -22,8 +22,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import scansplitter
 
-from . import benchmarking, credentials
+from . import benchmarking, cloud_usage, credentials, gridzoom_presets
 from .album_detector import AlbumLayout, detect_album_pages
+from .api_datasets import router as datasets_router
 from .delivery import DELIVERY_REQUIRED_FIELDS
 from .detector import (
     DetectedRegion,
@@ -35,11 +36,14 @@ from .detector import (
 from .detector_v7 import detect_photos_v7
 from .edge_cleanup import cleanup_photo_edges
 from .exif_handler import apply_exif_to_jpeg, create_exif_bytes, extract_exif
+from .gridzoom import detect_photos_gridzoom
+from .gridzoom_presets import GridZoomPresetError
 from .jobs import JobCancelled, new_artifact, registry, submit_job
 from .llm_detector import (
     OpenRouterConfigurationError,
     OpenRouterDetectionError,
     detect_photos_openrouter,
+    is_openrouter_configured,
 )
 from .models import get_model_statuses, start_model_download
 from .pdf_handler import extract_pdf_page, get_pdf_page_count
@@ -105,6 +109,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="ScanSplitter API", version=scansplitter.__version__, lifespan=lifespan)
 
+app.include_router(datasets_router)
+
 # CORS for development
 app.add_middleware(
     CORSMiddleware,
@@ -150,6 +156,8 @@ class DetectRequest(BaseModel):
     # Detection algorithms
     detection_mode: str = "scansplitterv7"
     album_layout: AlbumLayout = "auto"
+    # Grid+zoom model preset id (allowlist in gridzoom_presets); None = server default.
+    gridzoom_preset: str | None = None
 
 
 class DetectResponse(BaseModel):
@@ -157,6 +165,7 @@ class DetectResponse(BaseModel):
 
     boxes: list[BoundingBox]
     image_url: str
+    cloud: dict | None = None  # models/cost of a cloud detector run (cloud_usage.collect)
 
 
 class CropRequest(BaseModel):
@@ -540,6 +549,13 @@ async def health_check():
     return {"status": "ok"}
 
 
+@app.get("/api/capabilities")
+def capabilities():
+    """Optional features the UI may offer (cloud detectors need an OpenRouter key)."""
+    return {"openrouter_configured": is_openrouter_configured(),
+            "cloud_detectors": cloud_usage.describe()}
+
+
 def _require_benchmark() -> None:
     if not benchmarking.is_enabled():
         raise HTTPException(status_code=404, detail="Benchmark UI is disabled")
@@ -579,6 +595,19 @@ def benchmark_detections(case_id: str):
 def benchmark_page():
     """Serve the benchmark SPA entry point only when explicitly enabled."""
     _require_benchmark()
+    index = STATIC_DIR / "index.html"
+    if not index.is_file():
+        raise HTTPException(status_code=404, detail="Frontend build is unavailable")
+    return FileResponse(index)
+
+
+@app.get("/datasets", include_in_schema=False)
+def datasets_page():
+    """Serve the dataset-management SPA entry point only when explicitly enabled."""
+    from . import datasets
+
+    if not datasets.is_enabled() or not _local_features_enabled():
+        raise HTTPException(status_code=404, detail="Dataset management is disabled")
     index = STATIC_DIR / "index.html"
     if not index.is_file():
         raise HTTPException(status_code=404, detail="Frontend build is unavailable")
@@ -743,16 +772,28 @@ def run_detect(
         detection_mode = "scansplitterv3"
     elif detection_mode in ("OpenRouter", "llm", "llm-based"):
         detection_mode = "openrouter"
+    elif detection_mode in ("grid-zoom", "grid+zoom"):
+        detection_mode = "gridzoom"
+
+    if request.gridzoom_preset is not None:
+        try:
+            if not request.gridzoom_preset:
+                raise GridZoomPresetError("gridzoom_preset must be a preset id")
+            gridzoom_presets.resolve_preset(request.gridzoom_preset)
+        except GridZoomPresetError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     from .detection import detect_regions
     if detection_mode in {"album", "album_splitter"}:
         detection_mode = "album-splitter"
-    progress_cb(35, "sending scan to OpenRouter" if detection_mode == "openrouter" else "detecting regions")
+    progress_cb(35, "sending scan to OpenRouter (grid+zoom, slow)" if detection_mode == "gridzoom" else "sending scan to OpenRouter" if detection_mode == "openrouter" else "detecting regions")
+    cloud_usage.clear()
     try:
         regions = detect_regions(image, detection_mode, request.min_area / 100, request.max_area / 100,
             request.album_layout, {"scansplitterv3": detect_photos_v3, "scansplitterv4": detect_photos_v4,
                 "scansplitterv5": detect_photos_v5, "scansplitterv7": detect_photos_v7, "album-splitter": detect_album_pages,
-                "openrouter": detect_photos_openrouter})
+                "openrouter": detect_photos_openrouter, "gridzoom": detect_photos_gridzoom},
+            request.gridzoom_preset)
     except OpenRouterDetectionError as exc:
         raise HTTPException(status_code=503 if isinstance(exc, OpenRouterConfigurationError) else 502,
                             detail=str(exc)) from exc
@@ -779,7 +820,7 @@ def run_detect(
     # Build image URL
     image_url = f"/api/image/{request.session_id}/{filename}?page={request.page}"
 
-    return DetectResponse(boxes=boxes, image_url=image_url)
+    return DetectResponse(boxes=boxes, image_url=image_url, cloud=cloud_usage.collect(detection_mode))
 
 
 @app.post("/api/detect", response_model=DetectResponse)
@@ -1183,7 +1224,7 @@ def create_detect_job(request: DetectRequest):
 
     def worker(progress: ProgressCallback, cancelled: CancelCheck) -> dict:
         response = run_detect(request, progress, cancelled)
-        return {"boxes": [box.model_dump() for box in response.boxes]}
+        return {"boxes": [box.model_dump() for box in response.boxes], "cloud": response.cloud}
 
     return {"job_id": submit_job("detect", request.session_id, worker).job_id}
 

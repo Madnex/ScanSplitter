@@ -8,12 +8,25 @@ synthetic-tuned v6 (`scansplitterv6`) maps to v7.
 ## Contract
 
 `detect_photos_v7(image, min_area_ratio=0.02, max_area_ratio=0.80, padding=0,
-inset=0) -> list[DetectedRegion]`. It builds on v5 and therefore uses
+inset=0, config=None) -> list[DetectedRegion]`. It builds on v5 and therefore uses
 MobileSAM (`mobilesam_encoder` / `mobilesam_decoder`); everywhere v5 triggers
 the MobileSAM download or hint (Quick, settings panel), v7 does too. It is
 registered as `scansplitterv7` (aliases `v7`, `ScanSplitterv7` in the API) in
 `detection.py`, `processor.py`, `cli.py`, `api.py`, `validation.py`,
 `projects.py`, `benchmarking.py`, `benchmarks/evaluate.py` and the frontend.
+
+## Config surface
+
+The tunable numeric constants (tightening thresholds, v3/chroma proposal
+thresholds, arbitration margins, ghost-rejection thresholds, the MobileSAM
+prompt margin and frame-area cap; 37 values) live in the frozen dataclass
+`V7Config` in `detector_v7.py`. `config=None` means `V7Config()`, whose defaults
+are the shipped values: output is bit-identical to the pre-config detector
+(verified on all 40 private real cases, max coordinate difference 0). Structural
+choices (which cues exist, working resolutions `_WORK_MAX`, 1500 px ghost
+analysis, v5 internals other than the two v5 knobs above) are not part of the
+surface. Search ranges for the optimiser are in
+`benchmarks/hillclimb/v7_space.py` (see `docs/specs/detector-improvement-program.md`).
 
 ## Target definition
 

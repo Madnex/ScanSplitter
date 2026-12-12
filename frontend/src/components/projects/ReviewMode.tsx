@@ -6,6 +6,7 @@ import { ImageCanvas } from "@/components/ImageCanvas";
 import { useProject } from "@/hooks/useProject";
 import { useReviewQueue } from "@/hooks/useReviewQueue";
 import { detectProjectScan, exportProjectScan, getProject, getProjectScanCropUrl, getProjectScanImageUrl, patchProjectScan, previewProjectRestoration } from "@/lib/api";
+import { CloudUsageLine } from "@/components/CloudUsage";
 import { StatusChip } from "@/components/projects/StatusChip";
 import { ProjectCropLightbox } from "@/components/projects/ProjectCropLightbox";
 import { cn } from "@/lib/utils";
@@ -667,6 +668,7 @@ export function ReviewMode({ projectId, initialScanId, onBack, showToast }: Revi
               ))}
             </ul>
           )}
+          {currentScan.detection_usage && <CloudUsageLine usage={currentScan.detection_usage} className="mt-3" />}
           </div>
           {selectedProjectBox && (
             <div className="mt-6 border-t pt-4">

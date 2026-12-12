@@ -1,5 +1,8 @@
 import { ProjectExportDialog } from "./ProjectExportDialog";
 import { DetectionControls } from "@/components/DetectionControls";
+import { useOpenRouterConfigured } from "@/lib/capabilities";
+import { CloudModelNoteForMode, CloudUsageLine } from "@/components/CloudUsage";
+import { totalUsage } from "@/lib/cloudUsage";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArrowLeft, BookOpen, Download, PlayCircle, RefreshCw, SlidersHorizontal, Tags, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -39,6 +42,7 @@ interface ProjectDetectorSelectProps {
 }
 
 export function ProjectDetectorSelect({ value, disabled, onChange }: ProjectDetectorSelectProps) {
+  const openRouterConfigured = useOpenRouterConfigured();
   return (
     <label className="flex items-center gap-2 text-xs text-muted-foreground">
       Detector
@@ -53,6 +57,7 @@ export function ProjectDetectorSelect({ value, disabled, onChange }: ProjectDete
         <option value="scansplitterv5">ScanSplitterv5</option>
         <option value="scansplitterv4">ScanSplitterv4</option>
         <option value="openrouter">Cloud AI · OpenRouter</option>
+        {(openRouterConfigured || value === "gridzoom") && <option value="gridzoom">Cloud AI · Grid + zoom (slower, paid)</option>}
         <option value="album-splitter">Album Splitter</option>
         <option value="scansplitterv3">ScanSplitterv3</option>
       </select>
@@ -60,11 +65,16 @@ export function ProjectDetectorSelect({ value, disabled, onChange }: ProjectDete
   );
 }
 
-export function ProjectCloudDisclosure() {
+export function ProjectCloudDisclosure({ gridzoom = false, preset = null }: { gridzoom?: boolean; preset?: string | null } = {}) {
+  const mode = gridzoom ? "gridzoom" : "openrouter";
   return (
-    <p role="note" className="mb-4 border-l-2 border-amber-500/50 pl-3 text-xs leading-relaxed text-muted-foreground">
-      Cloud AI sends each complete scan to OpenRouter and its model provider. Successful coordinate responses are cached locally to avoid repeat charges.
-    </p>
+    <div role="note" className="mb-4 border-l-2 border-amber-500/50 pl-3 text-xs leading-relaxed text-muted-foreground">
+      <p>
+        Cloud AI sends each complete scan to OpenRouter and its model provider. Successful coordinate responses are cached locally to avoid repeat charges.
+        {gridzoom && " Grid + zoom calls a paid API about twice per page and takes tens of seconds per page."}
+      </p>
+      <CloudModelNoteForMode mode={mode} preset={preset} className="mt-1 !text-xs" />
+    </div>
   );
 }
 
@@ -156,6 +166,7 @@ export function ProjectOverview({ projectId, onBack, onReview, showToast }: Proj
     [scans]
   );
   const isDetectingAny = inFlightCount > 0;
+  const cloudTotal = useMemo(() => totalUsage(scans.map((s) => s.detection_usage)), [scans]);
   const filteredScans = useMemo(() => scans.filter((s) => matchesFilter(s, filter)), [scans, filter]);
   const needsReviewCount = useMemo(() => scans.filter((s) => s.status === "needs_review").length, [scans]);
   const exportableCount = useMemo(
@@ -328,7 +339,8 @@ export function ProjectOverview({ projectId, onBack, onReview, showToast }: Proj
 
       {scans.some(scan => scan.source_integrity === "legacy_derivative") && <p role="status" className="mb-3 rounded border p-3 text-sm">This project contains legacy imports. Only processed copies were retained. Re-import the original files for archival output; existing edits remain available.</p>}
       <p className="mb-3 text-xs text-muted-foreground">1. Upload scans → 2. Review each crop → 3. Export reviewed photos</p>
-      {project.settings.detection_mode === "openrouter" && <ProjectCloudDisclosure />}
+      {(project.settings.detection_mode === "openrouter" || project.settings.detection_mode === "gridzoom") && <ProjectCloudDisclosure gridzoom={project.settings.detection_mode === "gridzoom"} preset={project.settings.gridzoom_preset} />}
+      {cloudTotal.runs > 0 && <CloudUsageLine usage={null} total={cloudTotal} totalLabel="Cloud detection in this project" className="mb-3" />}
 
       {showRestoration && (
         <section className="mb-4 rounded-lg bg-muted/45 px-4 py-3" aria-labelledby="restoration-heading">
@@ -336,11 +348,12 @@ export function ProjectOverview({ projectId, onBack, onReview, showToast }: Proj
             detectionMode: project.settings.detection_mode, albumLayout: project.settings.album_layout,
             minArea: project.settings.min_area_ratio, maxArea: project.settings.max_area_ratio,
             autoRotate: project.settings.auto_rotate, edgeCleanupMode: project.settings.edge_cleanup_mode,
-            autoDetect: autoDetectUploads,
+            autoDetect: autoDetectUploads, gridzoomPreset: project.settings.gridzoom_preset ?? null,
           }} onChange={(next) => { setAutoDetectUploads(next.autoDetect); void handleSettingsChange({
             detection_mode: next.detectionMode, album_layout: next.albumLayout,
             min_area_ratio: next.minArea, max_area_ratio: next.maxArea,
             auto_rotate: next.autoRotate, edge_cleanup_mode: next.edgeCleanupMode,
+            gridzoom_preset: next.gridzoomPreset ?? null,
           }); }} /></div>
           <div className="flex flex-wrap items-start justify-between gap-5">
             <div>

@@ -79,6 +79,19 @@ only model JSON coordinates, not scan images or API keys. Set
 `./scripts/openrouter.py report` to evaluate the OpenRouter model against all
 ten ScanSplitter benchmark fixtures.
 
+- **Cloud AI · Grid + zoom (experimental, paid)**: A more accurate OpenRouter
+  detector. A first call finds every photo on a gridded overview of the scan;
+  follow-up calls look at zoomed crops of each corner and refine the edges. In
+  our labeling tests on hard real album pages, this method with Opus matched
+  hand-corrected boxes far more closely than the local detectors. Choose the model next to the mode: **Opus 5.5**
+  (most accurate, about $0.09 per page), **Sonnet 5.5** (about $0.045),
+  **Haiku 5.5** (about $0.002, looser edges) or **Haiku 5.5 + Opus 5.5**
+  (Haiku finds the photos, Opus refines the edges). Estimates are shown before a
+  run; after a run the app shows the model used and the cost OpenRouter
+  reports, per page, per session and per project. Like the OpenRouter LLM mode,
+  this uploads the scan to OpenRouter. It uses the same `OPENROUTER_API_KEY`
+  and cache. Details: `docs/specs/agent-prelabeling.md` §10.
+
 ### Whole album pages
 
 - **Album Splitter**: Detects the physical page instead of its mounted photos, preserving handwriting, tape, patina, spacing, and page context while cropping away the surface around the album. It distinguishes the content-bearing leaf from a facing page or translucent interleaf. Choose **Auto**, **One physical page**, or **Two-page spread / split in half**. It runs locally without a model download and disables photo-oriented edge cleanup so page margins are not lost.

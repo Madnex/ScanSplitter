@@ -32,6 +32,7 @@ from typing import Any
 from fastapi import HTTPException
 from PIL import Image, PngImagePlugin
 
+from . import cloud_usage, gridzoom_presets
 from .album_detector import detect_album_pages
 from .detector import (
     DetectedRegion,
@@ -42,6 +43,8 @@ from .detector import (
 )
 from .detector_v7 import detect_photos_v7
 from .edge_cleanup import cleanup_photo_edges
+from .gridzoom import detect_photos_gridzoom
+from .gridzoom_presets import GridZoomPresetError
 from .jobs import JobCancelled, new_artifact, registry, submit_job
 from .llm_detector import (
     OpenRouterConfigurationError,
@@ -99,6 +102,7 @@ DETECTION_MODES = {
     "scansplitterv5",
     "scansplitterv7",
     "openrouter",
+    "gridzoom",
     "album-splitter",
 }
 
@@ -118,6 +122,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "master_format": None,
     "organize_folders": False,
     "manifest_format": None,
+    "gridzoom_preset": None,
 }
 
 _ID_RE = re.compile(r"[0-9a-f]{32}\Z")
@@ -405,6 +410,13 @@ class ProjectStore:
                                 status_code=400,
                                 detail="edge_cleanup_mode must be one of: off, conservative, tight",
                             )
+                        if key == "gridzoom_preset" and value is not None:
+                            try:
+                                if not isinstance(value, str) or not value:
+                                    raise GridZoomPresetError("gridzoom_preset must be a preset id")
+                                gridzoom_presets.resolve_preset(value)
+                            except GridZoomPresetError as exc:
+                                raise HTTPException(status_code=400, detail=str(exc)) from exc
                         if key == "album_layout" and value not in {
                             "auto", "single", "spread"
                         }:
@@ -417,7 +429,7 @@ class ProjectStore:
                                 status_code=400,
                                 detail=(
                                     "detection_mode must be one of: scansplitterv7, scansplitterv5, "
-                                    "scansplitterv4, scansplitterv3, openrouter, "
+                                    "scansplitterv4, scansplitterv3, openrouter, gridzoom, "
                                     "album-splitter"
                                 ),
                             )
@@ -753,7 +765,8 @@ class ProjectStore:
         try:
             progress(10, "loading scan")
             image = load_source(self._project_dir(pid) / scan["stored_file"])
-            progress(25, "sending scan to OpenRouter" if settings["detection_mode"] == "openrouter" else "detecting photo regions")
+            progress(25, "sending scan to OpenRouter" if settings["detection_mode"] in ("openrouter", "gridzoom") else "detecting photo regions")
+            cloud_usage.clear()
             try:
                 regions = _detect(image, settings)
             except OpenRouterConfigurationError as exc:
@@ -766,6 +779,11 @@ class ProjectStore:
                 raise JobCancelled
             fields = {"boxes": boxes, "flags": _run_confidence(boxes, image.width, image.height),
                       "detected_count": len(boxes), "status": "needs_review", "interruption": None}
+            cloud = cloud_usage.collect(settings["detection_mode"])
+            if cloud is not None:
+                fields["detection_usage"] = {**cloud, "ts": _now_iso()}
+            elif scan.get("detection_usage"):
+                fields["detection_usage"] = None  # a local re-detect replaces the old cloud run
             self._persist_scan_fields(pid, sid, fields, revision)
             return fields
         except Exception:
@@ -1187,8 +1205,8 @@ def _detect(image: Image.Image, settings: dict) -> list[DetectedRegion]:
         settings.get("max_area_ratio", 80) / 100, settings.get("album_layout", "auto"), {
             "scansplitterv3": detect_photos_v3, "scansplitterv4": detect_photos_v4,
             "scansplitterv5": detect_photos_v5, "scansplitterv7": detect_photos_v7, "album-splitter": detect_album_pages,
-            "openrouter": detect_photos_openrouter,
-        })
+            "openrouter": detect_photos_openrouter, "gridzoom": detect_photos_gridzoom,
+        }, settings.get("gridzoom_preset"))
 
 
 def _effective_edge_cleanup_mode(settings: dict, effective_settings: dict) -> str:

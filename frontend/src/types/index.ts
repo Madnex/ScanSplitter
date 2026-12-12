@@ -1,3 +1,4 @@
+import type { CloudUsage } from "@/lib/cloudUsage";
 // Bounding box with rotation
 export interface BoundingBox {
   id: string;
@@ -55,6 +56,7 @@ export type DetectionMode =
   | "scansplitterv5"
   | "scansplitterv7"
   | "openrouter"
+  | "gridzoom"
   | "album-splitter";
 
 export type AlbumLayout = "auto" | "single" | "spread";
@@ -70,6 +72,8 @@ export interface DetectionSettings {
   autoDetect: boolean; // auto-detect on upload
   detectionMode: DetectionMode;
   albumLayout: AlbumLayout;
+  /** Grid + zoom model preset id; null/undefined = the server default. */
+  gridzoomPreset?: string | null;
 }
 
 // Naming pattern for batch export
@@ -98,6 +102,8 @@ export interface DetectResponse {
     angle: number;
   }>;
   image_url: string;
+  /** Models and cost when a cloud detector ran; null for local detectors. */
+  cloud?: CloudUsage | null;
 }
 
 export interface CropResponse {

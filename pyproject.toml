@@ -47,15 +47,22 @@ scansplitter = ["static/**/*"]
 
 [tool.uv]
 package = true
+default-groups = ["dev", "bench"]
 
 [tool.uv.sources]
 
 [dependency-groups]
+bench = [
+    "optuna>=5.0.0",
+]
 dev = [
     "pytest>=9.1.1",
     "httpx>=0.28.1",
     "ruff>=0.17.1",
 ]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100

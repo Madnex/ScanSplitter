@@ -55,6 +55,11 @@ ScanSplitter detects and extracts multiple photos from scanned images using Open
   jobs with progress/stage/cancellation (see `/api/jobs/*` endpoints);
   failed jobs preserve HTTPException status/detail as
   `error_status`/`error_detail`
+- `gridzoom.py` - Paid OpenRouter grid+zoom detector (overview + zoomed refine
+  calls, `detection_mode=gridzoom`, dataset layer `gridzoom`); spec: `docs/specs/agent-prelabeling.md` §10.
+  `gridzoom_presets.py` holds the model-preset allowlist (clients send a preset
+  id, never a model string) and the per-preset price estimate (live OpenRouter
+  prices, static fallback)
 - `confidence.py` - Pure scan-confidence heuristics (flags like
   `touches_edge` and `overlap`) used to auto-approve or flag scans
 - `projects.py` - Persistent project store under `~/.scansplitter/projects/`

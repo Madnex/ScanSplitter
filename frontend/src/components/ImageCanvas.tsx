@@ -18,6 +18,11 @@ interface ImageCanvasProps {
   // Reset) with the full box list as it was immediately prior to the removal,
   // so the caller can snapshot it for undo. Not called for moves/resizes/adds.
   onBoxesDeleted?: (previousBoxes: BoundingBox[], deletedCount: number) => void;
+  // Called when the set of selected box ids changes (dataset labeling uses it).
+  onSelectionChange?: (ids: string[]) => void;
+  // Read-only reference polygons drawn above the image, in original image
+  // coordinates: [centerX, centerY, width, height, angleDegrees] per rectangle.
+  overlays?: { key: string; color: string; dashed?: boolean; rects: number[][] }[];
 }
 
 async function explainImageLoadFailure(imageUrl: string): Promise<string> {
@@ -52,6 +57,8 @@ export function ImageCanvas({
   boxes,
   onBoxesChange,
   onBoxesDeleted,
+  onSelectionChange,
+  overlays,
 }: ImageCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fabricRef = useRef<fabric.Canvas | null>(null);
@@ -84,6 +91,14 @@ export function ImageCanvas({
   useEffect(() => {
     onBoxesDeletedRef.current = onBoxesDeleted;
   }, [onBoxesDeleted]);
+
+  const onSelectionChangeRef = useRef(onSelectionChange);
+  useEffect(() => {
+    onSelectionChangeRef.current = onSelectionChange;
+  }, [onSelectionChange]);
+  useEffect(() => {
+    onSelectionChangeRef.current?.(Array.from(selectedIds));
+  }, [selectedIds]);
 
   // Magnifier state for precision corner dragging
   const [magnifierState, setMagnifierState] = useState<{
@@ -585,6 +600,35 @@ export function ImageCanvas({
           position: imageUrl && imageLoaded ? 'relative' : 'absolute',
         }}>
           <canvas ref={canvasRef} />
+          {overlays && imageMetrics && (
+            <svg
+              aria-hidden="true"
+              className="pointer-events-none absolute"
+              style={{ left: imageMetrics.padding, top: imageMetrics.padding }}
+              width={imageMetrics.displayWidth}
+              height={imageMetrics.displayHeight}
+              viewBox={`0 0 ${imageMetrics.displayWidth / imageMetrics.scale} ${imageMetrics.displayHeight / imageMetrics.scale}`}
+            >
+              {overlays.flatMap((layer) => layer.rects.map((rect, index) => {
+                const [cx, cy, w, h, angle] = rect;
+                const theta = (angle * Math.PI) / 180;
+                const points = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]]
+                  .map(([dx, dy]) => `${cx + dx * Math.cos(theta) - dy * Math.sin(theta)},${cy + dx * Math.sin(theta) + dy * Math.cos(theta)}`)
+                  .join(" ");
+                return (
+                  <polygon
+                    key={`${layer.key}-${index}`}
+                    points={points}
+                    fill="none"
+                    stroke={layer.color}
+                    strokeWidth={2}
+                    strokeDasharray={layer.dashed ? "8 5" : undefined}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                );
+              }))}
+            </svg>
+          )}
         </div>
         {!imageUrl && (
           <p className="text-muted-foreground">Upload an image to get started</p>

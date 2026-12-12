@@ -6,6 +6,8 @@ import { FileTabs } from "@/components/FileTabs";
 import { ImageCanvas } from "@/components/ImageCanvas";
 import { PageNavigator } from "@/components/PageNavigator";
 import { ScanNavigator } from "@/components/ScanNavigator";
+import { CloudUsageLine } from "@/components/CloudUsage";
+import { totalUsage, type CloudUsage } from "@/lib/cloudUsage";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { ExifEditor } from "@/components/ExifEditor";
 import { ResultsGallery } from "@/components/ResultsGallery";
@@ -73,6 +75,7 @@ function App() {
     autoDetect: true,
     detectionMode: "scansplitterv7",
     albumLayout: "auto",
+    gridzoomPreset: localStorage.getItem("scansplitter_gridzoom_preset"),
   });
 
   // Model download status (orientation + MobileSAM)
@@ -81,6 +84,9 @@ function App() {
   // Loading states
   const [isUploading, setIsUploading] = useState(false);
   const [isDetecting, setIsDetecting] = useState(false);
+  // Latest cloud run per page and every run this session (cached re-runs add $0.00).
+  const [cloudRuns, setCloudRuns] = useState<Record<string, CloudUsage>>({});
+  const [cloudLog, setCloudLog] = useState<CloudUsage[]>([]);
   const [isCropping, setIsCropping] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isBrowsingOutputDirectory, setIsBrowsingOutputDirectory] = useState(false);
@@ -221,6 +227,12 @@ function App() {
     })();
   }, [settings.detectionMode, refreshModelStatuses]);
 
+  // Remember the last grid + zoom model choice
+  useEffect(() => {
+    if (settings.gridzoomPreset) localStorage.setItem("scansplitter_gridzoom_preset", settings.gridzoomPreset);
+    else localStorage.removeItem("scansplitter_gridzoom_preset");
+  }, [settings.gridzoomPreset]);
+
   // Persist output directory to localStorage
   useEffect(() => {
     localStorage.setItem("scansplitter_output_dir", outputDirectory);
@@ -339,10 +351,19 @@ function App() {
         settings.detectionMode,
         settings.albumLayout,
         controller.signal,
-        options.silent ? undefined : (progress, stage) => setDetectProgress({ progress, stage })
+        options.silent ? undefined : (progress, stage) => setDetectProgress({ progress, stage }),
+        settings.gridzoomPreset
       );
 
       if (controller.signal.aborted || detectAbortControllerRef.current !== controller) return;
+      const runKey = `${target.sessionId}:${target.page}`;
+      setCloudRuns((prev) => {
+        const next = { ...prev };
+        if (result.cloud) next[runKey] = result.cloud;
+        else delete next[runKey];
+        return next;
+      });
+      if (result.cloud) setCloudLog((prev) => [...prev, result.cloud as CloudUsage]);
       // Belt-and-braces staleness guard: only apply if the target file is
       // still at the index/page we computed boxes for. abort() should have
       // already prevented this branch from running for a superseded
@@ -394,7 +415,7 @@ function App() {
         }
       }
     }
-  }, [settings.minArea, settings.maxArea, settings.detectionMode, settings.albumLayout, ensureModelReady, showToast]);
+  }, [settings.minArea, settings.maxArea, settings.detectionMode, settings.albumLayout, settings.gridzoomPreset, ensureModelReady, showToast]);
 
   // Handle file upload (multiple files)
   const handleUpload = useCallback(async (filesToUpload: File[]) => {
@@ -1099,6 +1120,11 @@ function App() {
                 onNavigate={handleScanNavigate}
               />
             </div>
+            <CloudUsageLine
+              usage={activeFile ? cloudRuns[`${activeFile.sessionId}:${activeFile.currentPage}`] : null}
+              total={totalUsage(cloudLog)}
+              className="mt-2"
+            />
             <div className="flex-1 mt-2 min-h-0">
               <ImageCanvas
                 imageUrl={imageUrl}

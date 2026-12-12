@@ -1,3 +1,4 @@
+import type { CloudUsage } from "@/lib/cloudUsage";
 import type {
   BoundingBox,
   AlbumLayout,
@@ -251,9 +252,10 @@ export async function detectBoxes(
   detectionMode: DetectionMode = "scansplitterv7",
   albumLayout: AlbumLayout = "auto",
   signal?: AbortSignal,
-  onProgress?: (progress: number, stage: string | null) => void
-): Promise<{ boxes: BoundingBox[] }> {
-  const result = await runJob<Pick<DetectResponse, "boxes">>(
+  onProgress?: (progress: number, stage: string | null) => void,
+  gridzoomPreset?: string | null
+): Promise<{ boxes: BoundingBox[]; cloud: CloudUsage | null }> {
+  const result = await runJob<Pick<DetectResponse, "boxes" | "cloud">>(
     "detect",
     {
       session_id: sessionId,
@@ -262,6 +264,7 @@ export async function detectBoxes(
       max_area: maxArea,
       detection_mode: detectionMode,
       album_layout: albumLayout,
+      ...(detectionMode === "gridzoom" && gridzoomPreset ? { gridzoom_preset: gridzoomPreset } : {}),
     },
     { signal, onProgress }
   );
@@ -275,6 +278,7 @@ export async function detectBoxes(
       height: b.height,
       angle: b.angle,
     })),
+    cloud: result.cloud ?? null,
   };
 }
 
