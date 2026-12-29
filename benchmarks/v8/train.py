@@ -66,7 +66,7 @@ def fit(x, y, train, epochs, seed):
         losses = []
         for start in range(0, len(order), 16):
             idx = torch.tensor(order[start : start + 16], device=x.device)
-            logits = head(x.index_select(0, idx))
+            logits = head(x.index_select(0, idx).float())
             loss = F.binary_cross_entropy_with_logits(logits, y.index_select(0, idx))
             opt.zero_grad()
             loss.backward()

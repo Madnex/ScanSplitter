@@ -75,3 +75,84 @@ The 27 large regressions fail the dev rule. No gate or sealed query.
 Extra detections account for 48% of remaining error mass. A follow-up
 could learn to reject extra boxes using edge evidence and layout context,
 with training examples generated out of fold inside each training split.
+
+## DINOv2 Small follow-up, 2026-12-29
+
+On Vulcan the compact CPU model reached the historical cloud hybrid's count
+accuracy on dev. That cloud reference used a different pipeline and was
+measured earlier. These numbers do not estimate the performance of today's
+GridZoom presets. The page-level mean weights each scan equally.
+
+| Detector on 185 dev scans | Mean BQ | Fold BQ mean ± SD | Correct count | Zero edit | F1@.5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| v7 default | 76.53% | 76.26 ± 6.57% | 118 | 41 | 80.67% |
+| DINOv2 with 2%–80% limits | 93.51% | 93.28 ± 3.03% | 176 | 115 | 94.76% |
+| DINOv2 with adaptive filtering | 94.34% | 94.16 ± 2.07% | 180 | 115 | 97.82% |
+| Historical Haiku hybrid | 95.1% | — | 180 | — | — |
+
+The reference is the overview + snap + tighten experiment with the tissue
+rule in `docs/specs/llm-hybrid-detector.md` on `feat/detector-accuracy`.
+Both local variants use the same out-of-fold predictions. Adaptive filtering
+uses mean predicted interior probability to admit very small prints and
+reject weak candidates. Standard adds the app's explicit output limits.
+Neither changes the product defaults.
+
+The adaptive variant gained 17.82 BQ points vs v7 (paired scan bootstrap
+95% interval +15.04 to +20.73). Worst loss was 11.79 points. All five
+count errors were on crowded layouts or photographs of albums. The
+18-print and 48-print cases remain particularly hard. Per-page scores
+can hide substantial errors on these layouts. The hand-designed filters
+were iterated on dev and can overfit, even though no learned head saw the
+albums on which it was scored.
+
+The 1,120 px encoder uses intermediate features from DINOv2 blocks 4, 8
+and 12. The frozen backbone is shared across folds. Each independently
+trained mask head reuses the pilot optimizer. Postprocessing searches for
+a common edge angle, snaps each side and tightens borders. It also checks
+for matching portrait windows, oval openings, empty mounts, cutouts and
+washed-out photos behind a neighboring tissue sheet. These rules can
+mistake genuinely faded prints for unwanted background.
+
+The encoder is stored in float16 and loaded into a float32 model for CPU
+inference. Encoder and one head total 44,375,862 bytes, excluding Python
+and dependencies. Median 1.39 s and p95 2.24 s on Vulcan sum serial
+per-scan CPU mask prediction and a separate timed grayscale + geometry
+pass. Timings use six Torch threads and one OpenCV thread and exclude
+decoding, model loading and scoring. The development run was on mixed
+scan sizes. The model requires optional PyTorch packages.
+
+### Reproduce the DINOv2 run
+
+Use the private dev manifest and populate the v7 prediction cache as above.
+Use a fresh scratch directory on External (about 3 GB of feature data).
+Torchvision, timm and PyTorch are isolated from the application environment.
+The public checkpoint is SHA-256 verified before loading. No uploads are
+needed. The experimental model files stay outside git.
+
+```sh
+scratch=$(mktemp -d /Volumes/External/tmp/ss-dino.XXXXXX)
+run="$SCANSPLITTER_REAL_BENCHMARK_DIR/hillclimb/v8-dino-replication"
+(
+  export UV_CACHE_DIR="$scratch/cache" TORCH_HOME="$scratch/torch"
+  run_experiment() {
+    local module="$1"
+    shift
+    uv run --with torch==2.16.0 --with torchvision==0.29.2 --with timm==1.0.32 python -m "benchmarks.v8.$module" "$@"
+  }
+  curl -fsSL 'https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_pretrain.pth' -o "$scratch/dino.pt"
+  run_experiment transfer "$scratch/features" "$scratch/dino.pt" --device mps
+  run_experiment heads "$scratch/features" "$run" --device mps
+  run_experiment heads "$scratch/features" "$run" --device mps --full
+  run_experiment inference "$scratch/dino.pt" "$run"
+  run_experiment study "$run"
+  run_experiment guard "$run"
+)
+```
+
+Use `--device cpu` for training without Apple Silicon. Keep the run directory
+and delete the scratch directory after the run. The report uses only held-out
+CPU masks. The separate `full.pt` head uses all dev labels and is reserved
+for independent inputs. Use `benchmarks.v8.candidate.detect(pil_image,
+directory=run)` with a trusted local run directory for those inputs. The
+adapter returns the same DetectedRegion objects as v7. For application-style
+limits pass `min_area_ratio=0.02, max_area_ratio=0.8`.
