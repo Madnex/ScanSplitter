@@ -156,3 +156,76 @@ for independent inputs. Use `benchmarks.v8.candidate.detect(pil_image,
 directory=run)` with a trusted local run directory for those inputs. The
 adapter returns the same DetectedRegion objects as v7. For application-style
 limits pass `min_area_ratio=0.02, max_area_ratio=0.8`.
+
+### Independent checks
+
+The full-dev head improved micro box quality over v7 on each synthetic
+regression suite. These are checks for regressions, separate from the
+real-scan accuracy estimates.
+
+| Synthetic suite | Scans | v7 | DINOv2 |
+| --- | ---: | ---: | ---: |
+| scansplitter | 10 | 92.72% | 97.26% |
+| robust-dev | 47 | 83.43% | 96.92% |
+| robust-holdout | 47 | 88.84% | 94.85% |
+
+### Try a single scan locally
+
+Only `encoder.pt` and `full.pt` are needed in the run directory. With the
+optional dependencies installed, this prints rotated rectangles without
+writing any crops or sending scans to a provider.
+
+```sh
+.venv/bin/python - "$run" /path/to/scan.jpg <<'PY'
+import sys
+from PIL import Image
+from benchmarks.v8.candidate import detect
+
+with Image.open(sys.argv[2]) as image:
+    for region in detect(image, directory=sys.argv[1]):
+        print(*region.center, *region.size, region.angle)
+PY
+```
+
+### Real album gate
+
+The first adaptive DINOv2 candidate scored **0.87** on the locked real
+album gate, compared with historical scores of 0.57 for v7 and 0.94 for
+the cloud hybrid. The ladder rejected it. Only the rounded aggregate is
+available. No per-page diagnosis can be inferred from that score. The
+sealed set was not queried. Keep v7 as the shipped default.
+
+### Scale and orientation study
+
+After the gate evaluation, compare the frozen first candidate with a second
+head trained using randomized selection between two views per scan. The extra
+view has a deterministic quarter-turn plus small skew, scaling, translation,
+padding and brightness variation. Both views use the original album split.
+Only training indices enter the optimizer. Test on both the unmodified page
+and its alternate view, always using the fold-specific head. This diagnostic
+uses cached features from the original backbone before compact CPU export.
+The transformed view is a stress test and does not count as another label
+or independent album.
+
+With the same scratch directory and function as above, before cleanup, allow
+another 3 GB for the second feature cache.
+
+```sh
+trial="$SCANSPLITTER_REAL_BENCHMARK_DIR/hillclimb/v8-augmented-replication"
+run_experiment transfer "$scratch/alternate" "$scratch/dino.pt" --device mps --augment
+run_experiment heads "$scratch/features" "$trial" --device mps --augmented "$scratch/alternate"
+run_experiment compare_views "$scratch/alternate" "$run" "$trial"
+```
+
+| 185 out-of-fold scans | Original training | With alternate views |
+| --- | ---: | ---: |
+| Original scans, mean BQ | 94.35% | 93.84% |
+| Original scans, correct count | 180 | 175 |
+| Original scans, zero edit | 115 | 118 |
+| Transformed scans, mean BQ | 89.47% | 88.90% |
+| Transformed scans, correct count | 151 | 142 |
+| Transformed scans, zero edit | 97 | 91 |
+
+No improvement in the primary metric. The paired 95% intervals for the
+change in mean BQ included zero on both views. The augmented heads remain
+a dev experiment. No further gate query was made.

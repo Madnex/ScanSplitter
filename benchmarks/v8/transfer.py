@@ -10,6 +10,8 @@ import timm
 import torch
 
 from benchmarks.hillclimb import cache, manifest
+from benchmarks.v8.augment import alternate
+from benchmarks.v8.geometry import target
 
 DIGEST = "b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9"
 SIDE = 1120
@@ -67,7 +69,14 @@ def build(args):
             img = cv2.imread(c["image"], cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
             if img is None or tuple(c["image_size"]) != img.shape[1::-1]:
                 raise ValueError(f"Missing scan or size mismatch for {c['id']}")
-            batch.append(prepare(img))
+            if args.augment:
+                canvas, boxes = alternate(img, c["rectangles"], c["id"], SIDE)
+                batch.append(canvas[:, :, ::-1])
+                np.save(
+                    feature_path(args.root, c).with_suffix(".mask.npy"), target(boxes, (SIDE, SIDE))
+                )
+            else:
+                batch.append(prepare(img))
         f = extract(net, torch.tensor(np.stack(batch), device=args.device)).half().cpu().numpy()
         for c, v in zip(chunk, f, strict=True):
             np.save(feature_path(args.root, c), v)
@@ -80,6 +89,7 @@ if __name__ == "__main__":
     p.add_argument("root", type=Path)
     p.add_argument("weights", type=Path)
     p.add_argument("--device", default="cpu")
+    p.add_argument("--augment", action="store_true")
     args = p.parse_args()
     args.root.mkdir()
     cv2.setNumThreads(1)

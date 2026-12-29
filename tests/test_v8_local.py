@@ -85,3 +85,23 @@ def test_bare_paper_cutout_and_rectangular_print():
     assert isolated_cutout(gray, box)
     gray[60:340, 60:340] = 65
     assert not isolated_cutout(gray, box)
+
+
+@pytest.mark.parametrize("key", ["horizontal", "rotated", "tiny"])
+def test_augmentation_is_repeatable_and_keeps_boxes_on_their_prints(key):
+    from benchmarks.evaluate import as_rect
+    from benchmarks.v8.augment import alternate
+    from scansplitter.benchmark_metrics import rotated_iou
+
+    original = np.zeros((480, 720, 3), np.uint8)
+    box = [290, 210, 300, 150, 13]
+    cv2.fillConvexPoly(original, cv2.boxPoints(as_rect(box)).astype(np.int32), (255, 255, 255))
+    # A red channel marker distinguishes the print from the neutral padding.
+    original[:, :, 0] = 0
+    aug, boxes = alternate(original, [box], key, 640)
+    second, again = alternate(original, [box], key, 640)
+    assert np.array_equal(aug, second)
+    assert boxes == again
+    y, x = np.where(aug[:, :, 2].astype(float) - aug[:, :, 0] > 80)
+    actual = cv2.minAreaRect(np.column_stack([x, y]).astype(np.float32))
+    assert rotated_iou(actual, as_rect(boxes[0])) > 0.96

@@ -56,7 +56,7 @@ def decoder(channels):
     )
 
 
-def fit(x, y, train, epochs, seed):
+def fit(x, y, train, epochs, seed, alternate=None):
     torch.manual_seed(seed)
     head = decoder(x.shape[1]).to(x.device)
     opt = torch.optim.AdamW(head.parameters(), lr=0.004)
@@ -66,8 +66,15 @@ def fit(x, y, train, epochs, seed):
         losses = []
         for start in range(0, len(order), 16):
             idx = torch.tensor(order[start : start + 16], device=x.device)
-            logits = head(x.index_select(0, idx).float())
-            loss = F.binary_cross_entropy_with_logits(logits, y.index_select(0, idx))
+            inputs, labels = x.index_select(0, idx), y.index_select(0, idx)
+            if alternate is not None:
+                # The same training indices select both views. Never mix in test albums.
+                ax, ay = alternate
+                use = torch.rand((len(idx), 1, 1, 1), device=x.device) < 0.5
+                inputs = torch.where(use, ax.index_select(0, idx), inputs)
+                labels = torch.where(use, ay.index_select(0, idx), labels)
+            logits = head(inputs.float())
+            loss = F.binary_cross_entropy_with_logits(logits, labels)
             opt.zero_grad()
             loss.backward()
             opt.step()
