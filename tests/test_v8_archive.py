@@ -78,3 +78,13 @@ def test_bright_background_cutout_filter_respects_contrast(monkeypatch):
     monkeypatch.setattr(postprocess, "isolated_cutout", lambda *args: True)
     assert postprocess.filter_boxes(gray, boxes) == boxes[1:]
     assert postprocess.filter_boxes(gray, boxes, protect_contrast=True) == boxes
+
+
+def test_blind_interval_resamples_whole_albums_and_pairs_pages():
+    from benchmarks.v8.blind_study import interval
+
+    pages = [{"id": i, "group": i // 2, "box_quality": i % 2} for i in range(10)]
+    assert interval(pages) == [0.5, 0.5]
+    assert interval(pages, pages) == [0, 0]
+    with pytest.raises(ValueError, match="Mismatched"):
+        interval(pages, pages[::-1])

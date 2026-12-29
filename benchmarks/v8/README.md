@@ -346,3 +346,51 @@ trial="$SCANSPLITTER_REAL_BENCHMARK_DIR/hillclimb/v8-boundary-replication"
 run_experiment boundary_study "$run" "$archive" "$trial" --device mps
 run_experiment guard "$run" --boundary "$trial"
 ```
+
+## Frozen public test sample, 2026-12-29
+
+`v8-blind-01.zip` beside the runs on External contains 68 JPEGs, a
+label overview, a manifest and its SHA-256. Unzip alongside the model
+directories. The 18 new [Internet Archive](https://archive.org/) items
+carry Public Domain Mark 1.0 in their metadata. The manifest records
+per-image source links, attribution, leaf, checksum and rotated boxes.
+This is a convenience sample of historical albums, scrapbooks and
+illustrated photo books. Some institutions and families may recur.
+
+Selected items from a search for public-domain-marked photo albums
+before looking at predictions. Requested zero-based leaves 6, 11, 16
+and 21 from each. Dropped one repeated scan from ms-434-001 and three
+from scrapbook_lb. No exact matches or 63-bit DCT hash distances ≤8
+against 328 catalog images and 69 prior archive pages. This cannot
+exclude every differently scanned or cropped copy.
+
+The 177 boxes are agent prelabels. They were placed on page grids,
+refined with a separate grayscale gradient search and visually checked
+before running any detector. Count visible photo cutouts, oval openings
+and printed photographs. Collages, obscured edges and irregular cutouts
+especially need human review. Preserve the frozen original for comparisons.
+Do not use these pages to train or tune models. The protected benchmark
+and its query budget are separate.
+
+Run in the DINOv2 environment above with a new output directory.
+
+```sh
+root="$SCANSPLITTER_REAL_BENCHMARK_DIR/hillclimb"
+run_experiment blind_study "$root/v8-dino-01" "$root/v8-boundary-01" \
+  "$root/v8-blind-01" "$root/v8-blind-replication"
+```
+
+| Adaptive local variant | Mean BQ | Correct count | Zero edit | F1@.85 |
+| --- | ---: | ---: | ---: | ---: |
+| Original compact v8 | 89.10% | 60/68 | 44/68 | 78.41% |
+| With archive filter | 89.10% | 60/68 | 44/68 | 78.41% |
+| Filter + grid + boundaries | 89.14% | 60/68 | 42/68 | 81.25% |
+
+The paired change was +0.05 points (95% interval −0.59 to +0.74,
+10,000 resamples of whole albums). Combined BQ was 82.92–94.23%
+at 95% confidence under that bootstrap. With 2%–80% area limits
+the mean fell to 89.00%. Combined CPU p95 was 1.27 seconds excluding
+file decoding and model load. Scores include eight negatives, two of
+which triggered false detections. Mean BQ was 95.45% on 24 single-print
+pages and 88.08% on 36 multi-print pages. Illustrated collages and small
+cyanotype cutouts were difficult. The sample has no paired cloud run.
