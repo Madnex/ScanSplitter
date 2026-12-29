@@ -10,6 +10,7 @@ import timm
 import torch
 
 from benchmarks.hillclimb import cache, manifest
+from benchmarks.v8.archive_data import archive_cases
 from benchmarks.v8.augment import alternate
 from benchmarks.v8.geometry import target
 
@@ -62,6 +63,8 @@ def feature_path(root, case):
 def build(args):
     net = backbone(args.weights, args.device)
     cases = dev()
+    if args.archive:
+        cases.extend(archive_cases(args.archive))
     for i in range(0, len(cases), 2):
         chunk = cases[i : i + 2]
         batch = []
@@ -90,6 +93,9 @@ if __name__ == "__main__":
     p.add_argument("weights", type=Path)
     p.add_argument("--device", default="cpu")
     p.add_argument("--augment", action="store_true")
+    p.add_argument(
+        "--archive", type=Path, help="Additional public page prelabels for archive_study"
+    )
     args = p.parse_args()
     args.root.mkdir()
     cv2.setNumThreads(1)

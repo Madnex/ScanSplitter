@@ -229,3 +229,65 @@ run_experiment compare_views "$scratch/alternate" "$run" "$trial"
 No improvement in the primary metric. The paired 95% intervals for the
 change in mean BQ included zero on both views. The augmented heads remain
 a dev experiment. No further gate query was made.
+
+## Internet Archive study, 2026-12-29
+
+The [Internet Archive](https://archive.org/) supplied 69 additional page
+scans from 14 albums marked [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/)
+in the source metadata. Examples include the [Clift album](https://archive.org/details/Clift43252),
+[Morton family album](https://archive.org/details/cua_000502), and
+[Cuffe Ranch album](https://archive.org/details/calopmwf_000002).
+The sample was selected for layout diversity. It includes faded prints,
+black mounts, captions, overlapping prints, grids, and three negative pages.
+One repeated back cover was excluded. The 252 boxes are agent prelabels
+placed from page grids and refined with classical edge snapping before
+scoring. They have been visually checked but lack human review. They are
+unsuitable for gold evaluation. No source JPEG matched an existing catalog
+SHA-256. This does not rule out differently encoded copies.
+
+The separate `v8-archive-01/pages.json` includes the source URL, attribution,
+license link, leaf number, SHA-256, dimensions and rotated boxes for each
+local JPEG. Keep it alongside the images. These pages were never added to
+the locked benchmark or app catalog.
+
+Two five-fold studies use album groups. On the archive pages, compare
+the existing full-dev head to a new one trained on dev plus the other
+archive folds. On original dev pages, compare each original held-out
+head to a new one trained on the same training albums plus all archive
+pages. Features are cached before compact export. The reference head never
+sees a test album during fitting.
+
+| Evaluation | Original mean BQ | Expanded mean BQ | Correct count | Zero edit |
+| --- | ---: | ---: | ---: | ---: |
+| 69 archive pages | 92.32% | 92.38% | 65 → 64 | 42 → 38 |
+| 185 dev pages | 94.35% | 94.14% | 180 → 178 | 115 → 122 |
+
+The paired scan bootstrap 95% intervals for the change in BQ were
+−1.49 to +1.71 percentage points on archive and −0.75 to +0.24 on dev.
+The expanded heads did not establish a generalization improvement. Keep
+the original weights. Neither protected tier was queried for this study.
+
+To repeat, use the DINOv2 environment and function above with a new feature
+directory on External (about 4 GB). Here `run` is the original DINOv2
+run including the fold heads and `full.pt`.
+
+```sh
+archive="$SCANSPLITTER_REAL_BENCHMARK_DIR/hillclimb/v8-archive-01"
+trial="$SCANSPLITTER_REAL_BENCHMARK_DIR/hillclimb/v8-archive-replication"
+run_experiment transfer "$scratch/combined" "$scratch/dino.pt" --device mps --archive "$archive"
+run_experiment archive_study "$scratch/combined" "$archive" "$run" "$trial" --device mps
+```
+
+### Exploratory filter follow-up
+
+With the original weights, `archive_filter=True` in the candidate adapter
+rejects a lone weak mask only when its contrast and border evidence are
+also low. The cutout rule now keeps high-contrast photo candidates in
+this variant. A decorated cover and two photos with pale backgrounds
+prompted these changes. The filter was tuned on the archive sample, so
+the resulting 94.21% BQ, 67/69 correct counts and 44/69 zero-edit pages
+are exploratory. The original dev set retained 94.35% BQ, 180/185 correct
+counts and 115/185 zero-edit pages with cached features. This is separate
+from the compact CPU run. The follow-up results are in `filters.json` in
+the first study directory and under `filtered` in new study reports.
+The production detector and candidate defaults are unchanged.

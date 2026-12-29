@@ -18,7 +18,7 @@ def evidence(gray, box):
     return dark, light - dark, np.median(edges)
 
 
-def filter_boxes(gray, boxes):
+def filter_boxes(gray, boxes, *, protect_contrast=False):
     if len(boxes) < 2:
         return boxes
     values = [evidence(gray, b) for b in boxes]
@@ -26,7 +26,9 @@ def filter_boxes(gray, boxes):
     w = gray.shape[1]
     keep = []
     for box, (black, contrast, edge) in zip(boxes, values, strict=True):
-        if contrast < 45 or (edge < 35 and isolated_cutout(gray, box)):
+        # High-contrast photographs with bright skies can resemble paper cutouts.
+        check_cutout = edge < 35 and not (protect_contrast and contrast > 160)
+        if contrast < 45 or (check_cutout and isolated_cutout(gray, box)):
             continue
         side = min(box[0], w - box[0]) / w
         if side < 0.30 and w > gray.shape[0]:

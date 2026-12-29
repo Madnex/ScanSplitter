@@ -5,7 +5,7 @@ import numpy as np
 
 from benchmarks.v8.align import align
 from benchmarks.v8.geometry import interior_support, proposals
-from benchmarks.v8.postprocess import filter_boxes, inner_oval, paired_windows
+from benchmarks.v8.postprocess import evidence, filter_boxes, inner_oval, paired_windows
 from scansplitter.detector_v7 import _tighten_rect
 from scansplitter.edge_snap import SnapConfig, snap_rect
 
@@ -51,8 +51,16 @@ def refine(gray, boxes):
     return paired_windows(gray, out)
 
 
-def decode(prob, gray, size):
-    boxes = filter_boxes(gray, refine(gray, select(prob, gray)))
+def decode(prob, gray, size, *, archive_filter=False):
+    candidates = select(prob, gray)
+    if archive_filter and len(candidates) == 1:
+        # A textured cover can produce a single weak, low-contrast mask.
+        only = candidates[0]
+        if interior_support(prob, only, gray.shape[::-1]) < 0.60:
+            _, contrast, edge = evidence(gray, only)
+            if contrast < 80 and edge < 30:
+                return []
+    boxes = filter_boxes(gray, refine(gray, candidates), protect_contrast=archive_filter)
     scale = max(size) / max(gray.shape)
     result = []
     for box in boxes:
