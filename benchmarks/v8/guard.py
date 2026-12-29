@@ -8,20 +8,25 @@ from pathlib import Path
 from benchmarks.hillclimb import evaluator, guard
 
 
-def check(run):
+def check(run, boundary=None):
     digest = hashlib.sha256()
     for path in [*sorted(Path(__file__).parent.glob("*.py")), run / "encoder.pt", run / "full.pt"]:
         digest.update(path.read_bytes())
+    options = {}
+    if boundary:
+        digest.update((boundary / "edge5.pt").read_bytes())
+        options.update(boundary_directory=str(boundary.resolve()), archive_filter=True)
     candidate = evaluator.Candidate(
         "benchmarks.v8.candidate:detect",
-        {"directory": str(run.resolve()), "version": digest.hexdigest()},
+        {"directory": str(run.resolve()), "version": digest.hexdigest(), **options},
     )
     result = guard.synthetic_drop(candidate, evaluator.Candidate(), workers=1)
-    (run / "guard.json").write_text(json.dumps(result, indent=2) + "\n")
+    ((boundary or run) / "guard.json").write_text(json.dumps(result, indent=2) + "\n")
     print(result)
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("run", type=Path)
-    check(p.parse_args().run)
+    p.add_argument("--boundary", type=Path)
+    check(**vars(p.parse_args()))

@@ -291,3 +291,58 @@ counts and 115/185 zero-edit pages with cached features. This is separate
 from the compact CPU run. The follow-up results are in `filters.json` in
 the first study directory and under `filtered` in new study reports.
 The production detector and candidate defaults are unchanged.
+
+## Learned crop boundaries and dense grids, 2026-12-29
+
+The opt-in candidate takes `boundary_directory` pointing to the new run.
+Use `archive_filter=True` for the configuration below. The base model is
+unchanged. A 1D convolutional network predicts the location of each print
+edge from grayscale strips sampled perpendicular to it. Training shifts
+the sampling window around each annotated edge. At inference the posterior
+median can move a side up to 12% of the box dimension. Ignore shifts of
+0.5% or less. Before this pass, repeated small mask components can suggest
+a dense grid. Require strong support in at least 80% of cells and some
+local mask evidence in each recovered cell.
+
+| 185 dev scans | Mean BQ | Correct count | Zero edit | F1@.85 |
+| --- | ---: | ---: | ---: | ---: |
+| Compact DINOv2 + archive filter | 94.34% | 180 | 115 | 89.24% |
+| Grid alone | 94.76% | 182 | 115 | 91.03% |
+| Edge model alone | 95.03% | 180 | 128 | 90.43% |
+| Both | 95.46% | 182 | 128 | 92.20% |
+| Both with 2%–80% area limits | 94.22% | 177 | 127 | 87.35% |
+
+Both together improved all five fold means. The paired scan bootstrap
+95% interval for the mean gain was +0.52 to +2.08 points. Worst loss
+was 10.57 points vs the filtered baseline and 10.83 vs v7. Grid recovery
+triggered on only two scans across both collections, correcting counts
+from 3 to 18 and 40 to 48. This result is sensitive to the mix of layouts.
+The model files total 44,477,908 bytes. Estimated CPU p95 was 2.27 s
+using cached per-scan CPU inference times plus newly timed grayscale
+conversion and postprocessing, excluding file decoding. The synthetic
+guard passed all three suites. See the run's separate `guard.json`.
+
+On 69 archive scans, mean BQ rose from 94.21% to 94.73% and zero-edit
+pages from 44 to 50. Counts stayed at 67 correct. The compact encoder
+and segmentation head ran on MPS here. No archive labels entered the
+edge training. Both collections informed design choices, including the
+offset prior. These are exploratory results. No new gate or sealed query
+was made. The earlier 87% gate score applies only to the earlier model.
+
+A second edge pass reduced dev BQ to 95.39% and left archive BQ flat.
+Taking tighter masks at 95% confidence when borders were weak fixed a
+dark mount but lost about 15 points on another page. Neither is enabled.
+Loose boxes still account for 55% of dev error mass. A useful next test
+is to rank competing crop boundaries using both the image and the mask,
+with training proposals generated within each training fold.
+
+To reproduce, use the DINOv2 environment, base run and archive above.
+Start with a fresh trial directory. Add `--reuse` to rescore saved edge
+weights after checking the fold IDs. Heads 0–4 exclude their test albums.
+Head 5 uses all dev albums and is for external evaluation only.
+
+```sh
+trial="$SCANSPLITTER_REAL_BENCHMARK_DIR/hillclimb/v8-boundary-replication"
+run_experiment boundary_study "$run" "$archive" "$trial" --device mps
+run_experiment guard "$run" --boundary "$trial"
+```
