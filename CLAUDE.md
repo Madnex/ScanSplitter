@@ -38,7 +38,10 @@ ScanSplitter detects and extracts multiple photos from scanned images using Open
 **Processing Pipeline** (`processor.py` orchestrates):
 1. **Input** - Load image or extract pages from PDF (`pdf_handler.py`)
 2. **Detection** - Grayscale → Gaussian blur → Adaptive threshold → Contour detection → Filter by area ratio (`detector.py`)
-   (default `scansplitterv7` = v5 + inner-edge tightening, `detector_v7.py`; v5 selectable; spec: `docs/specs/detector-v7.md`)
+   (default `scansplitterv8` = DINOv2 features + trained heads via ONNX,
+   `detector_v8/`, spec: `docs/specs/detector-v8.md`; `scansplitterv7` = v5 +
+   inner-edge tightening, `detector_v7.py`, spec: `docs/specs/detector-v7.md`;
+   v7 and older stay selectable)
 3. **Rotation** - Score each 90° rotation using Hough line detection, pick best alignment (`rotator.py`)
 4. **Output** - Cropped, rotated images
 

@@ -34,6 +34,7 @@ from .detector import (
     detect_photos_v5,
 )
 from .detector_v7 import detect_photos_v7
+from .detector_v8 import detect_photos_v8
 from .edge_cleanup import cleanup_photo_edges
 from .exif_handler import apply_exif_to_jpeg, create_exif_bytes, extract_exif
 from .gridzoom import detect_photos_gridzoom
@@ -176,7 +177,7 @@ class DetectRequest(BaseModel):
     min_area: float = Field(default=2.0, gt=0, lt=100, allow_inf_nan=False)  # percentage
     max_area: float = Field(default=80.0, gt=0, le=100, allow_inf_nan=False)  # percentage
     # Detection algorithms
-    detection_mode: str = "scansplitterv7"
+    detection_mode: str = "scansplitterv8"
     album_layout: AlbumLayout = "auto"
     # Grid+zoom model preset id (allowlist in gridzoom_presets); None = server default.
     gridzoom_preset: str | None = None
@@ -784,7 +785,9 @@ def run_detect(
         raise HTTPException(status_code=400, detail="Minimum photo area must be below maximum photo area")
     detection_mode = request.detection_mode
     # v6 was removed; legacy requests for it use its successor v7.
-    if detection_mode in ("ScanSplitterv7", "v7", "ScanSplitterv6", "v6", "scansplitterv6"):
+    if detection_mode in ("ScanSplitterv8", "v8"):
+        detection_mode = "scansplitterv8"
+    elif detection_mode in ("ScanSplitterv7", "v7", "ScanSplitterv6", "v6", "scansplitterv6"):
         detection_mode = "scansplitterv7"
     elif detection_mode in ("ScanSplitterv5", "v5"):
         detection_mode = "scansplitterv5"
@@ -813,7 +816,8 @@ def run_detect(
     try:
         regions = detect_regions(image, detection_mode, request.min_area / 100, request.max_area / 100,
             request.album_layout, {"scansplitterv3": detect_photos_v3, "scansplitterv4": detect_photos_v4,
-                "scansplitterv5": detect_photos_v5, "scansplitterv7": detect_photos_v7, "album-splitter": detect_album_pages,
+                "scansplitterv5": detect_photos_v5, "scansplitterv7": detect_photos_v7,
+                "scansplitterv8": detect_photos_v8, "album-splitter": detect_album_pages,
                 "openrouter": detect_photos_openrouter, "gridzoom": detect_photos_gridzoom},
             request.gridzoom_preset)
     except OpenRouterDetectionError as exc:

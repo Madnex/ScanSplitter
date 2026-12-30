@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scansplitter"
-version = "0.9.0"
+version = "0.10.0"
 description = "Automatically detect, split, and rotate multiple photos from scanned images"
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -43,7 +43,7 @@ Issues = "https://github.com/madnex/scansplitter/issues"
 scansplitter = "scansplitter.cli:main"
 
 [tool.setuptools.package-data]
-scansplitter = ["static/**/*"]
+scansplitter = ["static/**/*", "detector_v8/*.onnx", "detector_v8/*.npz"]
 
 [tool.uv]
 package = true

@@ -55,6 +55,7 @@ export type DetectionMode =
   | "scansplitterv4"
   | "scansplitterv5"
   | "scansplitterv7"
+  | "scansplitterv8"
   | "openrouter"
   | "gridzoom"
   | "album-splitter";
@@ -121,7 +122,8 @@ export interface CropResponse {
 export type ModelKey =
   | "orientation"
   | "mobilesam_encoder"
-  | "mobilesam_decoder";
+  | "mobilesam_decoder"
+  | "v8_encoder";
 
 export type ModelDownloadStatus = "missing" | "downloading" | "ready" | "error";
 

@@ -53,7 +53,8 @@ uvx scansplitter api --port 8001
 
 ### Photo detection (splitter)
 
-- **ScanSplitterv7 (default)**: Builds on v5 (MobileSAM anchors plus texture and frame passes) and adds alternative v3/chroma proposals scored by their boundary step, per-side tightening onto the inner photographic edge so white and scalloped print borders are excluded, and relative rejection of prints seen through glassine sleeves. Needs the MobileSAM models; see `docs/specs/detector-v7.md`.
+- **ScanSplitterv8 (default)**: Uses DINOv2 image features with small heads trained on album pages to find prints, refine each edge, and reject decorations and empty pages. The most accurate local detector. It takes about 2-3 seconds per page and 1.4 GB of memory, and downloads a 44 MB model on first use; see `docs/specs/detector-v8.md`.
+- **ScanSplitterv7**: Faster (under 1 second per page) and less accurate. Builds on v5 (MobileSAM anchors plus texture and frame passes) and adds alternative v3/chroma proposals scored by their boundary step, per-side tightening onto the inner photographic edge so white and scalloped print borders are excluded, and relative rejection of prints seen through glassine sleeves. Needs the MobileSAM models; see `docs/specs/detector-v7.md`.
 - **ScanSplitterv5**: Combines conservative v3/MobileSAM anchors with color-independent texture and frame passes. Agreeing texture rectangles tighten crops, multiple texture islands split merged page proposals, closed frames recover pale photographs, and tightly prompted segmentation verifies candidates near scan edges. Conflicting evidence falls back to the conservative anchor.
 - **ScanSplitterv4**: The previous tightly prompted MobileSAM detector, retained for comparisons and existing saved projects.
 - **ScanSplitterv3**: A model-free, background-aware OpenCV detector for album pages and low-contrast scans. It models paper/platen colors in Lab space, finds dense non-background regions, separates touching prints at narrow gutters, and snaps boxes to long physical edges.
@@ -241,7 +242,7 @@ uv run scansplitter process scan.jpg \
   --no-rotate \
   --min-area 5 \
   --max-area 70 \
-  --detection-mode scansplitterv7 \
+  --detection-mode scansplitterv8 \
   --format jpg \
   -o ./output/
 ```
@@ -254,7 +255,7 @@ uv run scansplitter process scan.jpg \
 | `--no-rotate` | Disable auto-rotation |
 | `--min-area` | Minimum photo size as % of scan (default: 2) |
 | `--max-area` | Maximum photo size as % of scan (default: 80) |
-| `--detection-mode` | `scansplitterv7` (default), `scansplitterv5`, `scansplitterv4`, `album-splitter`, or `scansplitterv3` (Cloud AI is available in Quick, Projects, and the API, but not this batch command) |
+| `--detection-mode` | `scansplitterv8` (default), `scansplitterv7` (faster, less accurate), `scansplitterv5`, `scansplitterv4`, `album-splitter`, or `scansplitterv3` (Cloud AI is available in Quick, Projects, and the API, but not this batch command) |
 | `--album-layout` | Album mode: `auto` (default), `single`, or `spread` |
 | `--format` | Output format: `png` or `jpg` (default: png) |
 
@@ -269,6 +270,7 @@ uv run scansplitter process scan.jpg \
 
 ScanSplitter depends on excellent open models and upstream work:
 
+- **DINOv2 ViT-S/14** (Meta, Apache-2.0) is the image encoder of the v8 detector — https://github.com/facebookresearch/dinov2
 - **Orientation model (EfficientNetV2)** is downloaded from Duarte Barbosa’s deep image orientation detection project (with a ScanSplitter backup mirror) — https://github.com/duartebarbosadev/deep-image-orientation-detection
 
 ## Development

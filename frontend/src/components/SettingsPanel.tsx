@@ -3,6 +3,7 @@ import { DetectionControls } from "@/components/DetectionControls";
 import { Button } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/progress";
 import { Loader2 } from "lucide-react";
+import { detectionModelKeys } from "@/lib/detectionModels";
 import type { DetectionSettings, ModelKey, ModelStatus } from "@/types";
 
 interface JobProgress {
@@ -50,10 +51,9 @@ export function SettingsPanel({
   const isCloudMode = settings.detectionMode === "openrouter" || settings.detectionMode === "gridzoom";
   const isAlbumMode = settings.detectionMode === "album-splitter";
   const itemLabel = isAlbumMode ? "page" : "photo";
-  const mobileSamStatuses = [
-    modelStatuses?.["mobilesam_encoder"] ?? null,
-    modelStatuses?.["mobilesam_decoder"] ?? null,
-  ].filter((status): status is ModelStatus => status !== null);
+  const pendingModels = detectionModelKeys(settings.detectionMode)
+    .map((key) => modelStatuses?.[key] ?? null)
+    .filter((status): status is ModelStatus => status !== null && status.status !== "ready");
   const orientationStatus = modelStatuses?.["orientation"] ?? null;
 
   return (
@@ -64,14 +64,9 @@ export function SettingsPanel({
       <CardContent className="space-y-4 px-4">
         <DetectionControls settings={settings} onChange={onSettingsChange} />
         {settings.autoRotate && orientationStatus?.status === "downloading" && <p role="status" className="text-xs text-muted-foreground">Preparing rotation model… {orientationStatus.progress}%</p>}
-        {(settings.detectionMode === "scansplitterv7" ||
-          settings.detectionMode === "scansplitterv5" ||
-          settings.detectionMode === "scansplitterv4") &&
-          mobileSamStatuses.some((status) => status.status !== "ready") && (
+        {pendingModels.length > 0 && (
             <div className="space-y-1 text-xs text-muted-foreground">
-              {mobileSamStatuses
-                .filter((status) => status.status !== "ready")
-                .map((status) => (
+              {pendingModels.map((status) => (
                   <div key={status.key} className="flex items-center gap-2">
                     {status.status === "downloading" ? (
                       <>
@@ -81,7 +76,7 @@ export function SettingsPanel({
                         </span>
                       </>
                     ) : status.status === "error" ? (
-                      <span>{status.error || "MobileSAM model download failed"}</span>
+                      <span>{status.error || "Detection model download failed"}</span>
                     ) : (
                       <span>{status.label} downloads on first use ({status.size_desc})</span>
                     )}
