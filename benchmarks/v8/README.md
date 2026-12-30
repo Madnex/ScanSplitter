@@ -624,3 +624,41 @@ run_experiment precision_study "$root" "$trial" --device mps
 run_experiment guard "$root/v8-dino-01" --boundary "$root/v8-boundary-01" --enhanced-output "$trial" --verifier-path "$root/v8-verifier-01/full.npy" --precision-directory "$trial"
 run_experiment precision_study "$root" "$trial" --external
 ```
+
+## Individual crop checks and small photo recovery
+
+Opt-in experiment frozen at `63cb353`. Add `crop_directory` pointing to
+`v8-crops-01` to the precision configuration. This also requires the page
+verifier. The app and its area limits are unchanged.
+
+The same frozen DINOv2 encoder sees individual 140 × 140 RGB crops, including
+their original rotation relative to the predicted box. A linear classifier
+trained on 1,022 positive and 1,712 negative regions uses the same held-out
+album folds as the page verifier. Negatives include drawings, covers and
+empty page regions. The zoom and page scores are logits, not probabilities.
+
+* On pages with 3–10 detections, only consider removing a crop if another
+  crop scores above 2. Require a negative zoom score plus either weak page
+  context or a tilt over 15° from the nearest axis. Protect pairs after
+  seeing genuine faint portraits removed in development.
+* On pages with 1–10 detections, look for isolated silhouettes using closed
+  Canny edges and deviations from local paper color. Limit new boxes to
+  0.1–2% of the scan, exclude overlaps with existing boxes and check the
+  surrounding paper. Require positive page context and a zoom score over 2.
+  This cannot rescue a page the previous detector rejected entirely.
+  The app's 2% minimum discards almost all such recoveries.
+
+A diagnostic stress test puts two larger and three small prints on each of
+40 illustrated book pages. Donors and backgrounds come from the same
+held-out fold. The small prints alternate between rectangular and elliptical
+shapes. This constructed test informed development and cannot establish
+real album quality. At 0.5 IoU, matched photos increased from 77 to 130 of
+200 and false positives fell from 24 to 15. Mean BQ rose from 50.02% to
+70.55%.
+
+For the first version (`v8-crops-01`), all 185 development scores and 69
+archive scores stayed unchanged. Development p95 was 2.59 s on repeat,
+over budget. Only one public page changed. The crop classifier removed one
+of two floral decorations. The contour search added no photos. Mean BQ
+rose from 92.24% to 92.45%, with 44/68 zero-edit pages. The diagnostic
+gain on composites did not transfer to real small cutouts.
