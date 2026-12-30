@@ -7,8 +7,8 @@ import cv2
 import numpy as np
 import torch
 
-from benchmarks.v8 import layout, page_evidence, train_boundary
-from benchmarks.v8.inference import predict, restore
+from benchmarks.v8 import layout, page_evidence, train_boundary, verifier
+from benchmarks.v8.inference import extract, prepare, restore
 from benchmarks.v8.local import decode, grayscale
 from scansplitter.detector import _v5_regions_from_rectangles
 
@@ -37,6 +37,22 @@ def decode_page(prob, gray, edge, *, archive_filter=True, enhanced=False):
     return [page_evidence.oval(gray, b) for b in boxes] if enhanced else boxes
 
 
+@lru_cache(maxsize=1)
+def _verifier(path):
+    return np.load(path, allow_pickle=False)
+
+
+@torch.inference_mode()
+def predict_boxes(net, head, bgr, edge, *, archive_filter, enhanced, weights=None):
+    features = extract(net, torch.from_numpy(prepare(bgr)[None]))
+    prob = head(features).sigmoid()[0, 0].numpy()
+    gray = grayscale(bgr)
+    boxes = decode_page(prob, gray, edge, archive_filter=archive_filter, enhanced=enhanced)
+    if weights is not None:
+        boxes = verifier.verify(weights, features[0].numpy(), boxes, gray.shape[::-1])
+    return boxes, max(bgr.shape[:2]) / max(gray.shape)
+
+
 def detect(
     image,
     *,
@@ -47,15 +63,16 @@ def detect(
     archive_filter=False,
     boundary_directory=None,
     enhanced=False,
+    verifier_path=None,
 ):
     """Run one scan from a trusted local experiment directory."""
     net, head = _load(Path(directory))
     bgr = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2BGR)
-    prob = predict(net, head, bgr)
-    gray = grayscale(bgr)
     edge = _edge(Path(boundary_directory) / "edge5.pt") if boundary_directory else None
-    boxes = decode_page(prob, gray, edge, archive_filter=archive_filter, enhanced=enhanced)
-    scale = max(image.size) / max(gray.shape)
+    weights = _verifier(Path(verifier_path)) if verifier_path else None
+    boxes, scale = predict_boxes(
+        net, head, bgr, edge, archive_filter=archive_filter, enhanced=enhanced, weights=weights
+    )
     boxes = [[x * scale, y * scale, w * scale, h * scale, a] for x, y, w, h, a in boxes]
     rects = [((x, y), (w, h), a) for x, y, w, h, a in boxes]
     return _v5_regions_from_rectangles(rects, image.size, min_area_ratio, max_area_ratio, 0)

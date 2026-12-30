@@ -8,7 +8,7 @@ from pathlib import Path
 from benchmarks.hillclimb import evaluator, guard
 
 
-def check(run, boundary=None, enhanced_output=None):
+def check(run, boundary=None, enhanced_output=None, verifier_path=None):
     digest = hashlib.sha256()
     for path in [*sorted(Path(__file__).parent.glob("*.py")), run / "encoder.pt", run / "full.pt"]:
         digest.update(path.read_bytes())
@@ -21,6 +21,11 @@ def check(run, boundary=None, enhanced_output=None):
             raise ValueError("Specify --boundary for page evidence")
         enhanced_output.mkdir(exist_ok=True)
         options["enhanced"] = True
+    if verifier_path:
+        if not enhanced_output:
+            raise ValueError("Specify --enhanced-output for verification")
+        digest.update(verifier_path.read_bytes())
+        options["verifier_path"] = str(verifier_path.resolve())
     candidate = evaluator.Candidate(
         "benchmarks.v8.candidate:detect",
         {"directory": str(run.resolve()), "version": digest.hexdigest(), **options},
@@ -37,4 +42,5 @@ if __name__ == "__main__":
     p.add_argument("run", type=Path)
     p.add_argument("--boundary", type=Path)
     p.add_argument("--enhanced-output", type=Path)
+    p.add_argument("--verifier-path", type=Path)
     check(**vars(p.parse_args()))
