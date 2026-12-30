@@ -166,7 +166,7 @@ session to finish:
 3. In review, adjust the photo boxes when necessary and choose **Approve**.
    Press `Enter` to approve and advance, or use the arrow keys to move through
    the queue. The sidebar shows each crop and lets you give it an individual
-   filename or caption. **Crop page** immediately downloads only the current
+   filename, caption, or date. **Crop page** immediately downloads only the current
    page's crops; **Re-detect** runs detection again for the current scan.
 4. Add collection or per-scan metadata such as dates, places, captions, people,
    album/roll, and event. Front/back pairing links a photographed print's

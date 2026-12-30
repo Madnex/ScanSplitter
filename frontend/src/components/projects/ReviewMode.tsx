@@ -7,13 +7,21 @@ import { useProject } from "@/hooks/useProject";
 import { useReviewQueue } from "@/hooks/useReviewQueue";
 import { detectProjectScan, exportProjectScan, getProject, getProjectScanCropUrl, getProjectScanImageUrl, patchProjectScan, previewProjectRestoration } from "@/lib/api";
 import { CloudUsageLine } from "@/components/CloudUsage";
+import { PhotoDateFields } from "@/components/projects/PhotoDateFields";
 import { StatusChip } from "@/components/projects/StatusChip";
 import { ProjectCropLightbox } from "@/components/projects/ProjectCropLightbox";
 import { cn } from "@/lib/utils";
+import { NO_PHOTO_DATE, type PhotoDate } from "@/lib/photoDate";
 import { projectCropPreviewVersion } from "@/lib/projectReview";
 import type { BoundingBox } from "@/types";
 import type { ProjectBox } from "@/types/projects";
 import type { ProjectSettings } from "@/types/projects";
+
+interface PhotoDetails extends PhotoDate {
+  filename: string;
+  caption: string;
+}
+const EMPTY_DETAILS: PhotoDetails = { filename: "", caption: "", ...NO_PHOTO_DATE };
 
 interface ReviewModeProps {
   projectId: string;
@@ -38,27 +46,40 @@ function toProjectBox(box: BoundingBox, saved?: ProjectBox): ProjectBox {
     angle: box.angle,
     ...(saved?.filename ? { filename: saved.filename } : {}),
     ...(saved?.caption ? { caption: saved.caption } : {}),
+    ...(saved?.date ? { date: saved.date } : {}),
+    ...(saved?.date_precision ? { date_precision: saved.date_precision } : {}),
+    ...(saved?.date_label ? { date_label: saved.date_label } : {}),
     ...(saved?.restoration ? { restoration: saved.restoration } : {}),
+  };
+}
+/** Wire fields for a photo's details. Empty values are dropped from the request. */
+function detailFields(details: PhotoDetails): Partial<ProjectBox> {
+  return {
+    filename: details.filename.trim() || undefined,
+    caption: details.caption.trim() || undefined,
+    date: details.date ?? undefined,
+    date_precision: details.date_precision ?? undefined,
+    date_label: details.date_label?.trim() || undefined,
   };
 }
 function mergeProjectBoxes(
   boxes: BoundingBox[],
-  photoDetails: Record<string, { filename: string; caption: string }>,
+  photoDetails: Record<string, PhotoDetails>,
   savedBoxes: ProjectBox[]
 ): ProjectBox[] {
   return boxes.map((box) => {
     const converted = toProjectBox(box, savedBoxes.find((saved) => saved.id === box.id));
     const details = photoDetails[box.id];
     if (!details) return converted;
-    return {
-      ...converted,
-      ...(details.filename.trim() ? { filename: details.filename } : { filename: undefined }),
-      ...(details.caption.trim() ? { caption: details.caption } : { caption: undefined }),
-    };
+    return { ...converted, ...detailFields(details) };
   });
 }
 function boxesEqual(a: ProjectBox[], b: ProjectBox[]): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  // The server returns box fields in its own order, so compare them sorted.
+  const stable = (boxes: ProjectBox[]) => JSON.stringify(
+    boxes.map((box) => Object.entries(box).filter(([, value]) => value !== undefined).sort(([x], [y]) => x.localeCompare(y)))
+  );
+  return stable(a) === stable(b);
 }
 
 export function ReviewMode({ projectId, initialScanId, onBack, showToast }: ReviewModeProps) {
@@ -69,7 +90,7 @@ export function ReviewMode({ projectId, initialScanId, onBack, showToast }: Revi
   const currentScan = queue.currentScan;
 
   const [boxes, setBoxes] = useState<BoundingBox[]>([]);
-  const [photoDetails, setPhotoDetails] = useState<Record<string, { filename: string; caption: string }>>({});
+  const [photoDetails, setPhotoDetails] = useState<Record<string, PhotoDetails>>({});
   const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null);
   const savedBoxesRef = useRef<ProjectBox[]>([]);
   const savedRevisionRef = useRef<number | undefined>(undefined);
@@ -109,6 +130,9 @@ export function ReviewMode({ projectId, initialScanId, onBack, showToast }: Revi
     setPhotoDetails(Object.fromEntries(projectBoxes.map((box) => [box.id, {
       filename: box.filename ?? "",
       caption: box.caption ?? "",
+      date: box.date ?? null,
+      date_precision: box.date_precision ?? null,
+      date_label: box.date_label ?? null,
     }])));
     setSelectedBoxId((current) => projectBoxes.some((box) => box.id === current) ? current : (projectBoxes[0]?.id ?? null));
   }, []);
@@ -180,14 +204,13 @@ export function ReviewMode({ projectId, initialScanId, onBack, showToast }: Revi
 
   const savePhotoDetails = useCallback(async (
     boxId: string,
-    details: { filename: string; caption: string }
+    details: PhotoDetails
   ): Promise<void> => {
     if (!currentScan) return;
     const current = currentProjectBoxes();
     const target = current.find((box) => box.id === boxId);
     if (!target) return;
-    target.filename = details.filename.trim() || undefined;
-    target.caption = details.caption.trim() || undefined;
+    Object.assign(target, detailFields(details));
     if (boxesEqual(current, savedBoxesRef.current)) return;
     if (savingRef.current) return;
     savingRef.current = true;
@@ -396,7 +419,7 @@ export function ReviewMode({ projectId, initialScanId, onBack, showToast }: Revi
       savedRevisionRef.current = updated.revision;
       syncPhotoDetails(updated.boxes);
     } catch (err) { showToast(err instanceof Error ? err.message : "Failed to save override", "error"); }
-    finally { setIsSaving(false); }
+    finally { savingRef.current = false; setIsSaving(false); }
   }, [boxes.length, currentProjectBoxes, currentScan, projectId, selectedBoxId, showToast, syncPhotoDetails, updateScan]);
 
   // Keyboard map (standard input-focus guard, matching ImageCanvas/App).
@@ -571,7 +594,7 @@ export function ReviewMode({ projectId, initialScanId, onBack, showToast }: Revi
           ) : (
             <div className="space-y-3">
               {projectBoxes.map((box, index) => {
-                const details = photoDetails[box.id] ?? { filename: "", caption: "" };
+                const details = photoDetails[box.id] ?? EMPTY_DETAILS;
                 const version = projectCropPreviewVersion(box, cropPreviewRevision);
                 return (
                   <section
@@ -643,6 +666,13 @@ export function ReviewMode({ projectId, initialScanId, onBack, showToast }: Revi
                         onBlur={(event) => void savePhotoDetails(box.id, { ...details, caption: event.currentTarget.value })}
                       />
                     </label>
+                    <PhotoDateFields
+                      key={`${currentScan.id}-${box.id}`}
+                      value={details}
+                      scanDate={currentScan.metadata}
+                      onChange={({ date, date_precision, date_label }) => setPhotoDetails((current) => ({ ...current, [box.id]: { ...details, date, date_precision, date_label } }))}
+                      onCommit={() => void savePhotoDetails(box.id, details)}
+                    />
                     </>}
                   </section>
                 );

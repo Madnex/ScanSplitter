@@ -23,6 +23,8 @@ METADATA_DEFAULTS: dict[str, Any] = {
 }
 
 _TEXT_FIELDS = {"date_label", "place_name", "event", "album"}
+# Date fields one photo can override. They always apply together.
+PHOTO_DATE_FIELDS = ("date", "date_precision", "date_label")
 _PRECISIONS = {"day", "month", "year", "season", "circa"}
 
 
@@ -94,6 +96,28 @@ def normalize_metadata_patch(patch: dict[str, Any], current: dict[str, Any] | No
         raise ValueError("latitude must be between -90 and 90")
     if lon is not None and not -180 <= lon <= 180:
         raise ValueError("longitude must be between -180 and 180")
+    return result
+
+
+def normalize_photo_date(box: dict[str, Any]) -> dict[str, str]:
+    """Validate a photo box's own date and return only the fields that are set."""
+    clean = normalize_metadata_patch({key: box.get(key) for key in PHOTO_DATE_FIELDS})
+    if clean["date"] is None:
+        clean["date_precision"] = None  # precision describes a date, so it needs one
+    return {key: clean[key] for key in PHOTO_DATE_FIELDS if clean[key]}
+
+
+def photo_metadata(scan_metadata: dict[str, Any], box: dict[str, Any]) -> dict[str, Any]:
+    """Return the scan metadata with one photo's own caption and date applied.
+
+    A photo date replaces all three scan date fields, so a scan's wording or
+    precision never ends up describing a different date.
+    """
+    result = dict(scan_metadata)
+    if box.get("caption"):
+        result["caption"] = box["caption"]
+    if box.get("date") or box.get("date_label"):
+        result.update({key: box.get(key) for key in PHOTO_DATE_FIELDS})
     return result
 
 

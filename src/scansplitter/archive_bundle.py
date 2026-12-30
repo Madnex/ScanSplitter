@@ -10,6 +10,7 @@ from fastapi import HTTPException
 
 from . import __version__
 from .jobs import JobCancelled
+from .metadata import photo_metadata
 
 
 def build_archive_bundle(
@@ -117,10 +118,7 @@ def build_archive_bundle(
                 bid = box["id"]
                 identity = f"{sid}-{hashlib.sha256(bid.encode()).hexdigest()[:24]}"
                 crop = store._render_crop(pid, scan, box, data["settings"], image)
-                crop_meta = {
-                    **metadata,
-                    **({"caption": box["caption"]} if box.get("caption") else {}),
-                }
+                crop_meta = photo_metadata(metadata, box)
                 ext = "png" if fmt == "png" else "jpg"
                 access = add(
                     f"access-{identity}",
