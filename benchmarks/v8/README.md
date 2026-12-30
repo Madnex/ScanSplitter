@@ -662,3 +662,58 @@ over budget. Only one public page changed. The crop classifier removed one
 of two floral decorations. The contour search added no photos. Mean BQ
 rose from 92.24% to 92.45%, with 44/68 zero-edit pages. The diagnostic
 gain on composites did not transfer to real small cutouts.
+
+### Search the page verifier scores
+
+The follow-up (`32bd60e`, `v8-crops-02`) reuses those same weights.
+Apply the page verifier to each feature cell and average inside each
+crop. For a linear classifier this gives the same score as classifying
+the mean feature vector up to floating-point rounding. Use connected
+regions above a logit of 1 as additional candidates. Require at least
+five cells, contrast with surrounding paper, no substantial overlap and
+the same 2% maximum size. Include part of the surrounding cells because
+the threshold tends to leave only the object's core. This avoids
+requiring an unbroken outline around an irregular cutout.
+
+This version matched 147/200 photos with 17 false positives on the
+constructed pages, for 74.01% BQ. Development BQ stayed at 96.22%.
+The measured development p95 was 2.62 s, above the 2.5 s target.
+This estimate uses cached CPU mask timings plus measured postprocessing,
+including CPU crop embeddings. The page encoder for verifier features
+ran on MPS. Model size including both verifiers was 44,589,177 bytes.
+
+No individual development or exploratory archive score changed. The new
+search produced the same public result as the first version. On the blue
+album page it proposed the two smallest cutouts, but neither passed the
+zoom check. Even with their reference boxes supplied, their zoom logits
+were −0.28 and −0.68. The larger middle cutout occupies 2.6% of the page,
+above the recovery range. The remaining false floral detection scored
++0.70 on the zoom check. Reducing the threshold for accepting all small
+crops risks more confusion with illustrations. A useful next test would
+train on real small, irregular prints and matched decorative negatives
+from separate development albums.
+
+Across 68 public pages, the two versions each matched 166 of 177 photos
+at IoU ≥ 0.5, with five false positives (previously six). All eight empty
+pages stayed clear. Counts were correct on 62 pages. The paired 95% album
+bootstrap interval for the BQ change was 0 to +0.68 points. The saved
+Claude Code Opus result led by 2.49 points (interval −1.20 to +7.55).
+CPU p95 on this sample was 1.35 s excluding image decode. Standard area
+limits gave 92.32% BQ. This is a repeatedly inspected, agent-labeled
+sample, including examples that motivated the work. Neither version met
+the development acceptance criteria. Both passed the synthetic guard
+against v7. No gate or sealed tier was queried.
+
+To reproduce the second version from the DINOv2 environment, with the
+prior precision and verifier artifacts in place, use a fresh directory.
+For the first version use commit `63cb353`. Both runs on Vulcan shared
+the exact same fitted weights. Use `--reuse` to skip fitting.
+
+```sh
+root="$SCANSPLITTER_REAL_BENCHMARK_DIR/hillclimb"
+trial="$root/v8-crops-replication"
+run_experiment crop_study "$root" "$trial" --device mps
+run_experiment crop_study "$root" "$trial" --device mps --stress
+run_experiment crop_study "$root" "$trial" --external
+run_experiment guard "$root/v8-dino-01" --boundary "$root/v8-boundary-01" --enhanced-output "$trial" --verifier-path "$root/v8-verifier-01/full.npy" --precision-directory "$root/v8-precision-01" --crop-directory "$trial"
+```
