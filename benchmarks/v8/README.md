@@ -443,3 +443,60 @@ agent prelabels. Haiku's overview sometimes used the displayed image
 scale instead of the original pixel grid. The mixed preset can only
 refine crops around proposed boxes. These results do not evaluate the
 older Haiku hybrid, which used a different coordinate convention.
+
+## Empty pages and complex layouts, 2026-12-30
+
+The opt-in candidate at `1758259` adds `enhanced=True` to the boundary
+experiment with `archive_filter=True`. Model weights and size are unchanged.
+It checks page and crop contrast, the number of high-confidence mask cells
+and print-edge strength before accepting a page. On crowded pages it looks
+for aligned, similarly sized faint neighbors, checks for tissue, and drops
+weak border outliers. For overlapping pairs it requires two distinct,
+sharper interiors. A textured dark image inside a bright mount and an
+oval opening with a sharp rim have separate geometric checks.
+
+The original dev set has no empty pages. The new `v8-covers-01` directory
+on External contains 24 agent-labeled negatives from 12 of the previous
+Internet Archive albums. Visually screened leaves 0, 1 and 2 of all 14
+development albums, retaining covers, endpapers and other photo-free
+pages after excluding an exact duplicate. The manifest includes sources,
+licenses and SHA-256 hashes. The 69 original pages and 24 negatives
+informed the rules. Neither collection is a fresh test.
+
+Using the DINOv2 environment and existing directories on Vulcan, run
+
+```sh
+root="$SCANSPLITTER_REAL_BENCHMARK_DIR/hillclimb"
+trial="$root/v8-evidence-replication"
+run_experiment evidence_study "$root" "$trial" --device mps
+run_experiment guard "$root/v8-dino-01" --boundary "$root/v8-boundary-01" --enhanced-output "$trial"
+```
+
+The study checks fold IDs and reuses out-of-fold CPU masks on dev.
+The archive and covers use MPS for the segmentation model. The public
+test uses CPU inference and checks that the original local scores
+reproduce before comparison with the saved Claude Code results.
+No new cloud calls or protected-tier queries are needed.
+
+| Collection | Previous mean BQ | Enhanced mean BQ | Correct count | Zero edit |
+| --- | ---: | ---: | ---: | ---: |
+| 185 dev scans | 95.46% | 95.84% | 182 → 184 | 128 → 131 |
+| 69 archive scans | 94.73% | 96.10% | 67 → 68 | 50 → 51 |
+| 24 additional negatives | 87.50% | 100% | 21 → 24 | 21 → 24 |
+| 68 frozen public scans | 89.14% | 90.62% | 60 → 61 | 42 → 43 |
+
+The development comparison passed the paired checks and the separate
+synthetic guard. Estimated dev CPU p95 was 2.29 s. CPU p95 on the public
+test was 1.89 s excluding file decoding. With explicit 2%–80% limits,
+public BQ was 90.48% with 60 correct counts.
+
+The previous public results motivated the work. The rules were frozen
+before this rerun. Two test pages improved and the rest were unchanged.
+One fewer false positive page brought empty-page accuracy to 7/8.
+Single-print BQ stayed at 95.45%. Multiple-print BQ moved from 88.08%
+to 88.10% from one nine-photo page. The archive layout improvement
+came from just two dark pages in one album. Generalization remains
+uncertain. Paired 95% album bootstrap intervals on the public sample
+were 0.00 to +4.57 points for the local improvement and −0.39 to +10.23
+for the remaining 4.32-point Opus lead. Preserve this sample for reporting,
+and use separate development data for any further changes.
