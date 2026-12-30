@@ -68,6 +68,19 @@ For approximate dates the UI stores a representative ISO date while retaining
 the wording and precision: year uses January 1, month the first day, and season
 the first day of the selected meteorological season.
 
+### Per-photo date
+
+One album page often mixes dates, so a stored photo box may carry its own
+optional `date`, `date_precision` and `date_label`, with the same validation as
+the scan fields. Invalid values return `400`.
+
+- When a box has a `date` or a `date_label`, all three fields replace the scan's
+  for that photo. The scan's wording or precision never describes another date.
+- `date_precision` without a `date` is dropped. Absent fields mean the photo
+  uses the scan's date.
+- Changing a photo date keeps the scan's approval. Re-detection replaces boxes
+  and so discards their dates, as it does captions and filenames.
+
 ## Backend API
 
 Validation failures below return `400`; missing projects/scans return `404`.
@@ -93,7 +106,9 @@ segment; PNG uses `XML:com.adobe.xmp`; TIFF uses tag 700.
   `datePrecision`; Photoshop location; Dublin Core caption; and keywords
   `Person: <name>`, `Event: <event>`, and `Album: <album>`.
 - A non-empty per-photo box caption overrides the scan-level caption for that
-  crop only. Other metadata continues to come from the scan.
+  crop only, and a per-photo date overrides the scan date. This applies to
+  every output: EXIF, XMP, year folders, manifests and archive bundles. Other
+  metadata continues to come from the scan.
 - Manifest JSON includes the metadata object, but removes `latitude` and
   `longitude` unless that same request has `include_gps: true`.
 - With no metadata, no synthetic EXIF/XMP is added.
@@ -106,7 +121,10 @@ Fields cover date/precision/wording, place and coordinates, caption, people,
 event, and album. Place search is a button action and identifies Nominatim.
 
 The review sidebar provides a crop-specific caption for inscriptions or other
-notes that apply to only one photo. The front/back editor remains available for
+notes that apply to only one photo, and a crop-specific date (exact day, month,
+season, year or circa, with optional wording) that defaults to the scan's date.
+An unfinished date is not saved, and choosing a finer precision asks for the
+missing detail instead of assuming it. The front/back editor remains available for
 pairing scans. Thumbnail metadata markers show scan-level coverage. The UI
 exposes an Include GPS export/delivery default and explains that coordinates
 are omitted unless it is enabled.
@@ -123,4 +141,4 @@ are omitted unless it is enabled.
 ## Non-goals
 
 Automatic geocoding, built-in OCR, face recognition, controlled-vocabulary
-person records, per-crop overrides beyond caption, and metadata sidecar files.
+person records, per-crop overrides beyond caption and date, and metadata sidecar files.

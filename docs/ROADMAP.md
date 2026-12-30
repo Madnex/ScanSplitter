@@ -69,6 +69,7 @@ Spec: [docs/specs/phase1-projects-review-queue.md](specs/phase1-projects-review-
 Spec: [docs/specs/phase2-archival-metadata.md](specs/phase2-archival-metadata.md)
 
 - Batch-apply per scan: one time/place/event written to every crop.
+- Per-photo date override for pages that mix dates.
 - Approximate dates as first-class ("1975", "circa 1980", "summer '75"),
   written as valid EXIF.
 - Place name + coordinates → GPS geotag. Optional name lookup is a later,

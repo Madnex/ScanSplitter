@@ -144,3 +144,15 @@ def test_project_http_export_downloads_generic_bundle(tmp_path, monkeypatch):
         ).status_code
         == 400
     )
+
+
+def test_bundle_uses_per_photo_date(tmp_path):
+    store, project, scan, _ = make_store(tmp_path)
+    store.update_metadata(project["id"], None, {"date": "1980-01-01", "date_label": "circa 1980"})
+    box = store.get_scan(project["id"], scan["id"])["boxes"][0]
+    store.update_scan(project["id"], scan["id"], boxes=[{**box, "date": "1952-01-01", "date_precision": "year"}])
+    with zipfile.ZipFile(export(store, project, tmp_path / "dated.zip")) as archive:
+        manifest = json.loads(archive.read("archive-manifest.json"))
+    photo = manifest["photos"][0]["metadata"]
+    assert (photo["date"], photo["date_precision"], photo["date_label"]) == ("1952-01-01", "year", None)
+    assert manifest["scans"][0]["metadata"]["date"] == "1980-01-01"
