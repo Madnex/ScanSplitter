@@ -18,7 +18,10 @@ from benchmarks.v8.portrait_data import cutout, measure, validate
 MANIFEST = "85b0200bf2f64c7a42311a755332bfab8a3090e49c4117e6784bf744abb64fc1"
 
 
-def dataset(root):
+CUTOUT_MANIFEST = "b3a284473e6e4879b5383d5dd2fc3230ded14f55fd1d5715fcf29ffbb7edaea8"
+
+
+def dataset(root, cutouts=False):
     data = root / "v8-portrait-data-01"
     if cache.sha256_file(data / "pages.json") != MANIFEST:
         raise ValueError("Changed portrait manifest")
@@ -27,6 +30,13 @@ def dataset(root):
     for name in ("archive", "covers", "drawings", "blind", "woodcuts"):
         existing.extend(json.loads((root / f"v8-{name}-01/pages.json").read_text()))
     validate(pages, existing)
+    if cutouts:
+        extra = root / "v8-cutout-data-01"
+        if cache.sha256_file(extra / "pages.json") != CUTOUT_MANIFEST:
+            raise ValueError("Changed cutout manifest")
+        more = archive_cases(extra)
+        validate(more, existing + pages)
+        pages.extend(more)
     return pages
 
 
@@ -71,9 +81,9 @@ def combine(x, y, views, labels):
     )
 
 
-def fit(root, out, device, base_data, augmented):
+def fit(root, out, device, base_data, augmented, cutouts=False):
     x, y, index, folds = base_data
-    pages = [c for c in dataset(root) if c["split"] == "train"]
+    pages = [c for c in dataset(root, cutouts) if c["split"] == "train"]
     views, labels, groups = features(root, pages, device, True)
     baseline = np.load(root / "v8-crops-02/crop5.npy")
     scores = {"previous": views[0] @ baseline[:-1] + baseline[-1]}
@@ -92,18 +102,40 @@ def fit(root, out, device, base_data, augmented):
         np.save(out / f"crop{f}.npy", weights)
     (out / "folds.json").write_text(json.dumps(folds))
     (out / "training.json").write_text(
-        json.dumps(dict(augmented=augmented, cv=report, manifest=MANIFEST), indent=2) + "\n"
+        json.dumps(
+            dict(
+                augmented=augmented,
+                cv=report,
+                manifest=MANIFEST,
+                cutout_manifest=CUTOUT_MANIFEST if cutouts else None,
+            ),
+            indent=2,
+        )
+        + "\n"
     )
 
 
 def evaluate(root, out, device):
-    pages = [c for c in dataset(root) if c["split"] == "test"]
+    training = json.loads((out / "training.json").read_text())
+    cutouts = bool(training.get("cutout_manifest"))
+    pages = [c for c in dataset(root, cutouts) if c["split"] == "test"]
     views, labels, groups = features(root, pages, device, False)
     report = {}
-    for name, path in (("previous", root / "v8-crops-02"), ("retrained", out)):
+    models = {"previous": root / "v8-crops-02", "retrained": out}
+    if cutouts:
+        models["portraits"] = root / "v8-portrait-01"
+    tiny = np.array(
+        [
+            a["box"][2] * a["box"][3] < 0.02 * np.prod(c["image_size"])
+            for c in pages
+            for a in c["regions"]
+        ]
+    )
+    for name, path in models.items():
         weights = np.load(path / "crop5.npy")
         scores = views[0] @ weights[:-1] + weights[-1]
         report[name] = measure(scores, labels)
+        report[name]["tiny"] = measure(scores[tiny], labels[tiny])
         report[name]["sources"] = {
             g: measure(scores[np.array(groups) == g], labels[np.array(groups) == g])
             for g in sorted(set(groups))
@@ -118,6 +150,7 @@ if __name__ == "__main__":
     p.add_argument("output", type=Path)
     p.add_argument("--device", default="cpu")
     p.add_argument("--augmented", action="store_true")
+    p.add_argument("--cutouts", action="store_true")
     p.add_argument("--test", action="store_true")
     args = p.parse_args()
     cv2.setNumThreads(1)
@@ -131,4 +164,5 @@ if __name__ == "__main__":
             args.device,
             training_data(args.root, args.device),
             args.augmented,
+            args.cutouts,
         )
