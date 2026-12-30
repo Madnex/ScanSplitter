@@ -19,8 +19,7 @@ from benchmarks.v8.precision_study import development, external
 from benchmarks.v8.verifier_study import sources
 
 
-def fit(root, out, device):
-    out.mkdir(exist_ok=False)
+def training_data(root, device):
     base = root / "v8-dino-01"
     net, _ = inference.restore(base / "encoder.pt", base / "full.pt")
     net.to(device)
@@ -47,6 +46,12 @@ def fit(root, out, device):
     if batch:
         x.append(embed(net, batch, device))
     x, y, index = np.concatenate(x), np.array(y), np.array(index)
+    return x, y, index, folds
+
+
+def fit(root, out, device):
+    out.mkdir(exist_ok=False)
+    x, y, index, folds = training_data(root, device)
     print(x.shape, y.sum(), flush=True)
     for f in range(6):
         keep = index != f
