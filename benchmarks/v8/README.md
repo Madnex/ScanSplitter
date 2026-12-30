@@ -195,6 +195,16 @@ the cloud hybrid. The ladder rejected it. Only the rounded aggregate is
 available. No per-page diagnosis can be inferred from that score. The
 sealed set was not queried. Keep v7 as the shipped default.
 
+#### Second query, 2026-12-30
+
+The `v8-portrait-01` configuration (detector code at `c9c99d5`, combined
+area limits) scored **0.89**, up from 0.87, against 0.94 for the cloud
+hybrid. The ladder rejected it. This is query 4 of 100. The exact config
+is in `hillclimb/v8-gate-02/config.json`. Before the query, the same
+adapter and evaluator reproduced all 68 public page scores. The sealed
+set was not queried. Dev and public results do not establish release
+readiness. Keep v7 as the default.
+
 ### Scale and orientation study
 
 After the gate evaluation, compare the frozen first candidate with a second
