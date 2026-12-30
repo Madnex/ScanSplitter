@@ -42,6 +42,7 @@ from .detector import (
     detect_photos_v5,
 )
 from .detector_v7 import detect_photos_v7
+from .detector_v8 import detect_photos_v8
 from .edge_cleanup import cleanup_photo_edges
 from .gridzoom import detect_photos_gridzoom
 from .gridzoom_presets import GridZoomPresetError
@@ -101,6 +102,7 @@ DETECTION_MODES = {
     "scansplitterv4",
     "scansplitterv5",
     "scansplitterv7",
+    "scansplitterv8",
     "openrouter",
     "gridzoom",
     "album-splitter",
@@ -428,7 +430,7 @@ class ProjectStore:
                             raise HTTPException(
                                 status_code=400,
                                 detail=(
-                                    "detection_mode must be one of: scansplitterv7, scansplitterv5, "
+                                    "detection_mode must be one of: scansplitterv8, scansplitterv7, scansplitterv5, "
                                     "scansplitterv4, scansplitterv3, openrouter, gridzoom, "
                                     "album-splitter"
                                 ),
@@ -1204,7 +1206,8 @@ def _detect(image: Image.Image, settings: dict) -> list[DetectedRegion]:
     return detect_regions(image, settings["detection_mode"], settings.get("min_area_ratio", 2) / 100,
         settings.get("max_area_ratio", 80) / 100, settings.get("album_layout", "auto"), {
             "scansplitterv3": detect_photos_v3, "scansplitterv4": detect_photos_v4,
-            "scansplitterv5": detect_photos_v5, "scansplitterv7": detect_photos_v7, "album-splitter": detect_album_pages,
+            "scansplitterv5": detect_photos_v5, "scansplitterv7": detect_photos_v7,
+            "scansplitterv8": detect_photos_v8, "album-splitter": detect_album_pages,
             "openrouter": detect_photos_openrouter, "gridzoom": detect_photos_gridzoom,
         }, settings.get("gridzoom_preset"))
 

@@ -9,14 +9,17 @@ import numpy as np
 import torch
 
 from benchmarks.hillclimb import metrics
-from benchmarks.v8 import crops, inference, train_boundary, train_verifier, verifier
+from benchmarks.v8 import inference, train_boundary, train_verifier
 from benchmarks.v8.archive_data import archive_cases
 from benchmarks.v8.boundary_study import read
 from benchmarks.v8.candidate import decode_page
-from benchmarks.v8.crops import embed, patch
-from benchmarks.v8.local import grayscale
+from benchmarks.v8.inference import embed, embedder
 from benchmarks.v8.precision_study import development, external
+from benchmarks.v8.regions import training_regions
 from benchmarks.v8.verifier_study import sources
+from scansplitter.detector_v8 import crops, verifier
+from scansplitter.detector_v8.crops import patch
+from scansplitter.detector_v8.local import grayscale
 
 
 def training_data(root, device):
@@ -30,7 +33,7 @@ def training_data(root, device):
     batch = []
     for _, _, c, _ in sources(root):
         image = read(c)
-        regions = list(verifier.training_regions(c))
+        regions = list(training_regions(c))
         negatives = [b for b, label in regions if not label]
         for b in c["rectangles"]:
             batch.append(patch(image, b))
@@ -127,7 +130,9 @@ def stress(root, out, device):
         features = z[0].half().cpu().numpy()
         boxes = decode_page(prob, grayscale(image), edge, enhanced=True, tilt=tilt)
         boxes = verifier.verify(weights, features, boxes, image.shape[1::-1])
-        new = crops.adjust(net, crop_weights, weights, features, image, boxes, device)
+        new = crops.adjust(
+            embedder(net, device), crop_weights, weights, features, image, boxes
+        )
         for key, pred in (("previous", boxes), ("crops", new)):
             rows[key].append(
                 metrics.public_row(case, metrics.score_scan(case["rectangles"], pred), 0)

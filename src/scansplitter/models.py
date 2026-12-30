@@ -42,6 +42,13 @@ MOBILESAM_DECODER_URLS = [
 ]
 MOBILESAM_DECODER_FILENAME = "sam_mask_decoder_single.onnx"
 
+# Frozen DINOv2 ViT-S/14 encoder used by ScanSplitterv8, exported to ONNX by
+# benchmarks/v8/export_onnx.py. The trained heads ship inside the package.
+V8_ENCODER_URLS = [
+    "https://github.com/Madnex/ScanSplitter/releases/download/models-v2/scansplitter_v8_encoder.onnx"
+]
+V8_ENCODER_FILENAME = "scansplitter_v8_encoder.onnx"
+
 # Cache directory for models
 MODELS_DIR = Path(__file__).parent / "model_cache"
 
@@ -67,6 +74,13 @@ _MODEL_SPECS: dict[str, dict[str, Any]] = {
         "size_desc": "~16MB",
         "label": "MobileSAM mask decoder",
         "sha256": "93915fc7c993ab9d59ab8c9ccd3bce37f7509c81ab4150a74abd4d2abbd8570d",
+    },
+    "v8_encoder": {
+        "filename": V8_ENCODER_FILENAME,
+        "urls": V8_ENCODER_URLS,
+        "size_desc": "~44MB",
+        "label": "ScanSplitter v8 image encoder",
+        "sha256": "45a3f9c3d7f5f804f9a01fa273cdccd36fb8be858c1272ab1b2537372ac55827",
     },
 }
 
@@ -284,3 +298,8 @@ def get_mobilesam_model_paths() -> tuple[Path, Path]:
         _download_model_blocking("mobilesam_encoder"),
         _download_model_blocking("mobilesam_decoder"),
     )
+
+
+def get_v8_encoder_path() -> Path:
+    """Get the checksum-pinned ScanSplitterv8 encoder path, downloading if needed."""
+    return _download_model_blocking("v8_encoder")

@@ -2,6 +2,7 @@
 
 import argparse
 import time
+from functools import partial
 from pathlib import Path
 
 import cv2
@@ -31,6 +32,27 @@ def predict(net, head, image):
     canvas = prepare(image)
     features = extract(net, torch.from_numpy(canvas[None]))
     return head(features).sigmoid()[0, 0].numpy()
+
+
+def embed(net, patches, device="cpu"):
+    with torch.inference_mode():
+        images = torch.from_numpy(np.stack(patches)).to(device)
+        return extract(net, images).mean((2, 3)).cpu().numpy()
+
+
+def embedder(net, device="cpu"):
+    return partial(embed, net, device=device)
+
+
+def ensemble(edge, tilt):
+    """Average two boundary models, in the form scansplitter.detector_v8 expects."""
+
+    def predict(samples):
+        with torch.inference_mode():
+            x = torch.from_numpy(samples)
+            return ((edge(x) + tilt(x)) * 0.5).numpy()
+
+    return predict
 
 
 def evaluate(weights, run):

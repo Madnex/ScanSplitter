@@ -818,3 +818,19 @@ for number in 01 02; do
   run_experiment guard "$root/v8-dino-01" --boundary "$root/v8-boundary-01" --enhanced-output "$trial" --verifier-path "$root/v8-verifier-01/full.npy" --precision-directory "$root/v8-precision-01" --crop-directory "$trial"
 done
 ```
+
+## Packaging
+
+The current configuration (`v8-portrait-01` heads) is available in the app as
+`scansplitterv8`. The inference modules moved from this directory to
+`src/scansplitter/detector_v8/` and the studies import them from there. Export
+with torch 2.16.0, timm 1.0.32, onnx and onnxscript on `PYTHONPATH`:
+
+```sh
+python -m benchmarks.v8.export_onnx "$SCANSPLITTER_REAL_BENCHMARK_DIR/hillclimb" \
+  encoder.onnx src/scansplitter/detector_v8
+```
+
+Update the encoder checksum in `models.py` if the file changes. See
+`docs/specs/detector-v8.md`. The packaged heads were trained on all dev albums,
+so never score them on dev.

@@ -1,12 +1,12 @@
-"""Experimental page-level checks on the existing local mask and grayscale scan."""
+"""Page-level checks on the existing local mask and grayscale scan."""
 
 import cv2
 import numpy as np
 
-from benchmarks.v8.geometry import interior_support, proposals
-from benchmarks.v8.local import refine
-from benchmarks.v8.postprocess import evidence, filter_boxes
-from scansplitter.edge_snap import _patch
+from ..edge_snap import _patch
+from .geometry import interior_support, proposals
+from .local import refine
+from .postprocess import evidence, filter_boxes
 
 
 def empty_page(gray, prob, boxes):

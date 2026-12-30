@@ -5,7 +5,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from benchmarks.v8.boundary import RADIUS
+from scansplitter.detector_v8.boundary import RADIUS
 
 
 def model():
@@ -55,7 +55,7 @@ def restore(path):
 
 @torch.inference_mode()
 def adjust(net, gray, boxes):
-    from benchmarks.v8.boundary import move, offsets, profiles
+    from scansplitter.detector_v8.boundary import move, offsets, profiles
 
     if not boxes:
         return []

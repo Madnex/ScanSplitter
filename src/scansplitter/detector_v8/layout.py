@@ -3,8 +3,8 @@
 import cv2
 import numpy as np
 
-from benchmarks.v8.geometry import GRID, INSET
-from benchmarks.v8.local import refine
+from .geometry import GRID, INSET
+from .local import refine
 
 
 def axis_modes(values, weights, extent):

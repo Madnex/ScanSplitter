@@ -12,10 +12,11 @@ import torch
 from benchmarks.hillclimb import cache, manifest
 from benchmarks.v8.archive_data import archive_cases
 from benchmarks.v8.augment import alternate
-from benchmarks.v8.geometry import target
+from scansplitter.detector_v8.geometry import target
+from scansplitter.detector_v8.local import INPUT_SIDE as SIDE
+from scansplitter.detector_v8.local import prepare
 
 DIGEST = "b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9"
-SIDE = 1120
 
 
 def architecture():
@@ -40,15 +41,6 @@ def extract(net, images):
         [0.229, 0.224, 0.225]
     )[None, :, None, None]
     return torch.cat(net.get_intermediate_layers(x, n=[3, 7, 11], reshape=True, norm=True), dim=1)
-
-
-def prepare(image):
-    h, w = image.shape[:2]
-    s = SIDE / max(w, h)
-    canvas = np.full((SIDE, SIDE, 3), 128, np.uint8)
-    small = cv2.resize(image, (round(w * s), round(h * s)), interpolation=cv2.INTER_AREA)
-    canvas[: small.shape[0], : small.shape[1]] = small[:, :, ::-1]
-    return canvas
 
 
 def dev():

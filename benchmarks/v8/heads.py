@@ -8,9 +8,9 @@ import torch
 from torch.nn import functional as F
 
 from benchmarks.hillclimb import stats
-from benchmarks.v8.geometry import GRID, target
 from benchmarks.v8.train import fit
 from benchmarks.v8.transfer import dev, feature_path
+from scansplitter.detector_v8.geometry import GRID, target
 
 
 def run(root, output, device, epochs, full, augmented=None):

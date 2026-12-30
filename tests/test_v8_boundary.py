@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from benchmarks.v8.boundary import RADIUS, move, offsets, profiles
-from benchmarks.v8.layout import grid_cells, recover
+from scansplitter.detector_v8.boundary import RADIUS, move, offsets, profiles
+from scansplitter.detector_v8.layout import grid_cells, recover
 
 
 def test_move_respects_local_axes():

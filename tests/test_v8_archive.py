@@ -56,8 +56,8 @@ def test_verify_public_files_and_reject_duplicates(tmp_path):
 def test_weak_cover_filter_keeps_strong_single_print():
     import numpy as np
 
-    from benchmarks.v8.geometry import target
-    from benchmarks.v8.local import decode
+    from scansplitter.detector_v8.geometry import target
+    from scansplitter.detector_v8.local import decode
 
     size = (800, 800)
     mask = target([[400, 400, 480, 480, 0]], size)
@@ -70,7 +70,7 @@ def test_weak_cover_filter_keeps_strong_single_print():
 def test_bright_background_cutout_filter_respects_contrast(monkeypatch):
     import numpy as np
 
-    from benchmarks.v8 import postprocess
+    from scansplitter.detector_v8 import postprocess
 
     gray = np.zeros((600, 600), np.uint8)
     boxes = [[140, 310, 160, 240, 0], [420, 310, 160, 240, 0]]

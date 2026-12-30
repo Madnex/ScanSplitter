@@ -10,13 +10,15 @@ import numpy as np
 import torch
 
 from benchmarks.hillclimb import cache, metrics
-from benchmarks.v8 import inference, train_boundary, train_verifier, verifier
+from benchmarks.v8 import inference, train_boundary, train_verifier
 from benchmarks.v8.archive_data import archive_cases
 from benchmarks.v8.blind_study import MANIFEST, interval
 from benchmarks.v8.boundary_study import read, rescale
 from benchmarks.v8.candidate import decode_page, predict_boxes
-from benchmarks.v8.local import grayscale
+from benchmarks.v8.regions import training_regions
 from benchmarks.v8.study import inputs
+from scansplitter.detector_v8 import verifier
+from scansplitter.detector_v8.local import grayscale
 
 
 def sources(root):
@@ -46,7 +48,7 @@ def collect(root, device):
         features = z[0].half().cpu().numpy()
         scale = max(case["image_size"]) / max(size)
         training = dict(image_size=size, rectangles=rescale(case["rectangles"], 1 / scale))
-        for box, label in verifier.training_regions(training):
+        for box, label in training_regions(training):
             row = verifier.pool(features, box, size)
             if row is not None:
                 x.append(row)

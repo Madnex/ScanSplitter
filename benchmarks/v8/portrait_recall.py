@@ -9,11 +9,12 @@ import numpy as np
 import torch
 
 from benchmarks.hillclimb import metrics
-from benchmarks.v8 import crops, inference, train_boundary, verifier
+from benchmarks.v8 import inference, train_boundary
 from benchmarks.v8.boundary_study import read, rescale
 from benchmarks.v8.candidate import decode_page
-from benchmarks.v8.local import grayscale
 from benchmarks.v8.portrait_study import dataset
+from scansplitter.detector_v8 import crops, verifier
+from scansplitter.detector_v8.local import grayscale
 
 
 @torch.inference_mode()
@@ -56,7 +57,9 @@ def recall(root, out, device):
             extra += crops.semantic(small, heat, boxes + extra)
         predictions = {"candidates": boxes + extra}
         for name, model in models.items():
-            predictions[name] = crops.adjust(net, model, weights, features, small, boxes, device)
+            predictions[name] = crops.adjust(
+                inference.embedder(net, device), model, weights, features, small, boxes
+            )
         for name, found in predictions.items():
             pred = rescale(found, max(case["image_size"]) / max(gray.shape))
             row[name] = {

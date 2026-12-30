@@ -10,9 +10,9 @@ import torch
 
 from benchmarks.hillclimb import metrics, stats
 from benchmarks.v8.augment import alternate
-from benchmarks.v8.local import decode, grayscale
 from benchmarks.v8.train import decoder
 from benchmarks.v8.transfer import SIDE, dev, feature_path
+from scansplitter.detector_v8.local import decode, grayscale
 
 
 def summarize(rows, folds):

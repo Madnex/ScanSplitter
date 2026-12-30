@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from benchmarks.v8.precision import CONTEXT, WIDE, refine
+from scansplitter.detector_v8.precision import CONTEXT, WIDE, refine
 
 
 def peaks(boxes, side=1, shift=80, strength=20):

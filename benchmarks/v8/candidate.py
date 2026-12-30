@@ -7,10 +7,11 @@ import cv2
 import numpy as np
 import torch
 
-from benchmarks.v8 import crops, layout, page_evidence, precision, train_boundary, verifier
-from benchmarks.v8.inference import extract, prepare, restore
-from benchmarks.v8.local import decode, grayscale
+from benchmarks.v8 import train_boundary
+from benchmarks.v8.inference import embedder, ensemble, extract, prepare, restore
 from scansplitter.detector import _v5_regions_from_rectangles
+from scansplitter.detector_v8 import crops, layout, page_evidence, precision, verifier
+from scansplitter.detector_v8.local import decode, grayscale
 
 
 @lru_cache(maxsize=1)
@@ -39,7 +40,7 @@ def decode_page(prob, gray, edge, *, archive_filter=True, enhanced=False, tilt=N
     boxes = (
         train_boundary.adjust(edge, gray, boxes)
         if tilt is None
-        else precision.adjust(edge, tilt, gray, boxes)
+        else precision.adjust(ensemble(edge, tilt), gray, boxes)
     )
     return [page_evidence.oval(gray, b) for b in boxes] if enhanced else boxes
 
@@ -65,7 +66,7 @@ def predict_boxes(
         if weights is None:
             raise ValueError("Crop verification requires page weights")
         image = cv2.resize(bgr, gray.shape[::-1], interpolation=cv2.INTER_AREA)
-        boxes = crops.adjust(net, crop_weights, weights, features[0].numpy(), image, boxes)
+        boxes = crops.adjust(embedder(net), crop_weights, weights, features[0].numpy(), image, boxes)
     return boxes, max(bgr.shape[:2]) / max(gray.shape)
 
 

@@ -52,8 +52,9 @@ def summarize(rows):
 def evaluate(base, boundary, dataset):
     import torch
 
-    from benchmarks.v8 import inference, layout, local, train_boundary
+    from benchmarks.v8 import inference, train_boundary
     from benchmarks.v8.boundary_study import read, rescale
+    from scansplitter.detector_v8 import layout, local
 
     if cache.sha256_file(dataset / "pages.json") != MANIFEST:
         raise ValueError("Frozen manifest mismatch")

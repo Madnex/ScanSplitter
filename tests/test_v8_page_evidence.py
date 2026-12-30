@@ -4,8 +4,8 @@ import cv2
 import numpy as np
 import pytest
 
-from benchmarks.v8 import page_evidence as pe
-from benchmarks.v8.geometry import target
+from scansplitter.detector_v8 import page_evidence as pe
+from scansplitter.detector_v8.geometry import target
 
 
 def test_reject_flat_scan_and_weak_logo_but_keep_small_clear_print():

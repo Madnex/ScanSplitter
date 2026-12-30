@@ -9,11 +9,12 @@ import numpy as np
 import torch
 
 from benchmarks.hillclimb import cache, stats
-from benchmarks.v8 import crops, inference, train_verifier
+from benchmarks.v8 import inference, train_verifier
 from benchmarks.v8.archive_data import archive_cases
 from benchmarks.v8.boundary_study import read
 from benchmarks.v8.crop_study import training_data
 from benchmarks.v8.portrait_data import cutout, measure, validate
+from scansplitter.detector_v8 import crops
 
 MANIFEST = "85b0200bf2f64c7a42311a755332bfab8a3090e49c4117e6784bf744abb64fc1"
 
@@ -65,7 +66,7 @@ def features(root, pages, device, augment):
         np.stack(
             [
                 np.concatenate(
-                    [crops.embed(net, v[i : i + 64], device) for i in range(0, len(v), 64)]
+                    [inference.embed(net, v[i : i + 64], device) for i in range(0, len(v), 64)]
                 )
                 for v in views
             ]

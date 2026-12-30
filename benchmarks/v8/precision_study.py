@@ -10,13 +10,14 @@ import numpy as np
 import torch
 
 from benchmarks.hillclimb import cache, metrics, stats
-from benchmarks.v8 import boundary, crops, inference, train_boundary, verifier
+from benchmarks.v8 import inference, train_boundary
 from benchmarks.v8.archive_data import archive_cases
 from benchmarks.v8.blind_study import MANIFEST, interval
 from benchmarks.v8.boundary_study import read, rescale
 from benchmarks.v8.candidate import decode_page, predict_boxes
-from benchmarks.v8.local import grayscale
 from benchmarks.v8.study import inputs
+from scansplitter.detector_v8 import boundary, crops, verifier
+from scansplitter.detector_v8.local import grayscale
 
 
 def fit(out, cases, device):
@@ -125,7 +126,7 @@ def development(root, out, device, *, with_crops=False):
             if with_crops:
                 small = cv2.resize(image, gray.shape[::-1], interpolation=cv2.INTER_AREA)
                 boxes = crops.adjust(
-                    zoom_net,
+                    inference.embedder(zoom_net),
                     crop_weights[by_id[ident]],
                     weights[by_id[ident]],
                     pooled_input,

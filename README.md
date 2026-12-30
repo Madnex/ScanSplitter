@@ -254,7 +254,7 @@ uv run scansplitter process scan.jpg \
 | `--no-rotate` | Disable auto-rotation |
 | `--min-area` | Minimum photo size as % of scan (default: 2) |
 | `--max-area` | Maximum photo size as % of scan (default: 80) |
-| `--detection-mode` | `scansplitterv7` (default), `scansplitterv5`, `scansplitterv4`, `album-splitter`, or `scansplitterv3` (Cloud AI is available in Quick, Projects, and the API, but not this batch command) |
+| `--detection-mode` | `scansplitterv7` (default), `scansplitterv8` (more accurate on real albums, about 2-3 s per page, 44 MB model download), `scansplitterv5`, `scansplitterv4`, `album-splitter`, or `scansplitterv3` (Cloud AI is available in Quick, Projects, and the API, but not this batch command) |
 | `--album-layout` | Album mode: `auto` (default), `single`, or `spread` |
 | `--format` | Output format: `png` or `jpg` (default: png) |
 
@@ -269,6 +269,7 @@ uv run scansplitter process scan.jpg \
 
 ScanSplitter depends on excellent open models and upstream work:
 
+- **DINOv2 ViT-S/14** (Meta, Apache-2.0) is the image encoder of the v8 detector — https://github.com/facebookresearch/dinov2
 - **Orientation model (EfficientNetV2)** is downloaded from Duarte Barbosa’s deep image orientation detection project (with a ScanSplitter backup mirror) — https://github.com/duartebarbosadev/deep-image-orientation-detection
 
 ## Development

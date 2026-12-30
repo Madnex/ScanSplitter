@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from benchmarks.v8 import crops
+from scansplitter.detector_v8 import crops
 
 
 def test_patch_follows_rotated_axes_and_converts_bgr():

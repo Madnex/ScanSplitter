@@ -10,7 +10,7 @@ import numpy as np
 
 from benchmarks.hillclimb import manifest, metrics, stats
 from benchmarks.v8.evaluate import v7_boxes
-from benchmarks.v8.local import decode, grayscale
+from scansplitter.detector_v8.local import decode, grayscale
 
 
 def inputs(run, cases):

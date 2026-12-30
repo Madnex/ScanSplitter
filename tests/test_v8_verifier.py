@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from benchmarks.v8.verifier import cells, has_photo, pool, training_regions, verify
+from benchmarks.v8.regions import training_regions
+from scansplitter.detector_v8.verifier import cells, has_photo, pool, verify
 
 
 def test_pool_clips_padding_and_follows_local_rotation():

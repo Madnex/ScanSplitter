@@ -11,10 +11,10 @@ import torch
 from benchmarks.hillclimb import cache, metrics, stats
 from benchmarks.v8.archive_data import archive_cases, splits
 from benchmarks.v8.compare_views import summarize
-from benchmarks.v8.geometry import GRID, target
-from benchmarks.v8.local import decode, grayscale
 from benchmarks.v8.train import decoder, fit
 from benchmarks.v8.transfer import dev, feature_path
+from scansplitter.detector_v8.geometry import GRID, target
+from scansplitter.detector_v8.local import decode, grayscale
 
 
 def run(root, archive, baseline, output, device):

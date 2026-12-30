@@ -43,7 +43,7 @@ Issues = "https://github.com/madnex/scansplitter/issues"
 scansplitter = "scansplitter.cli:main"
 
 [tool.setuptools.package-data]
-scansplitter = ["static/**/*"]
+scansplitter = ["static/**/*", "detector_v8/*.onnx", "detector_v8/*.npz"]
 
 [tool.uv]
 package = true

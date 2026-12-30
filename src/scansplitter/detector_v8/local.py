@@ -1,13 +1,25 @@
-"""Experimental local detector, independent of dev labels and the app dispatch."""
+"""Decode the predicted photo mask into refined print rectangles."""
 
 import cv2
 import numpy as np
 
-from benchmarks.v8.align import align
-from benchmarks.v8.geometry import interior_support, proposals
-from benchmarks.v8.postprocess import evidence, filter_boxes, inner_oval, paired_windows
-from scansplitter.detector_v7 import _tighten_rect
-from scansplitter.edge_snap import SnapConfig, snap_rect
+from ..detector_v7 import _tighten_rect
+from ..edge_snap import SnapConfig, snap_rect
+from .align import align
+from .geometry import interior_support, proposals
+from .postprocess import evidence, filter_boxes, inner_oval, paired_windows
+
+INPUT_SIDE = 1120
+
+
+def prepare(image):
+    """Fit a BGR scan into the top left of the square RGB encoder input."""
+    h, w = image.shape[:2]
+    s = INPUT_SIDE / max(w, h)
+    canvas = np.full((INPUT_SIDE, INPUT_SIDE, 3), 128, np.uint8)
+    small = cv2.resize(image, (round(w * s), round(h * s)), interpolation=cv2.INTER_AREA)
+    canvas[: small.shape[0], : small.shape[1]] = small[:, :, ::-1]
+    return canvas
 
 
 def grayscale(image):

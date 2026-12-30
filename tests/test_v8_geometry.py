@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 
 from benchmarks.evaluate import as_rect
-from benchmarks.v8.geometry import GRID, proposals, target
 from scansplitter.benchmark_metrics import rotated_iou
+from scansplitter.detector_v8.geometry import GRID, proposals, target
 
 
 @pytest.mark.parametrize("size", [(800, 500), (500, 800)])
@@ -32,7 +32,7 @@ def test_ignore_padding_and_specks():
 
 
 def test_support_penalizes_background_in_a_merged_box():
-    from benchmarks.v8.geometry import interior_support
+    from scansplitter.detector_v8.geometry import interior_support
 
     size = 800, 600
     print_box = [200, 200, 200, 200, 0]

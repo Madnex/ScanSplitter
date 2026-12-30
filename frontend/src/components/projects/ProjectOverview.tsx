@@ -53,6 +53,7 @@ export function ProjectDetectorSelect({ value, disabled, onChange }: ProjectDete
         disabled={disabled}
         onChange={(event) => onChange(event.target.value as DetectionMode)}
       >
+        <option value="scansplitterv8">ScanSplitterv8 (new, slower)</option>
         <option value="scansplitterv7">ScanSplitterv7</option>
         <option value="scansplitterv5">ScanSplitterv5</option>
         <option value="scansplitterv4">ScanSplitterv4</option>

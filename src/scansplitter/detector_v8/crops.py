@@ -3,6 +3,9 @@
 import cv2
 import numpy as np
 
+from .page_evidence import overlap
+from .verifier import cells
+
 SIDE = 140
 
 
@@ -22,19 +25,7 @@ def patch(image, box):
     return rgb[:, :, ::-1]
 
 
-def embed(net, patches, device="cpu"):
-    import torch
-
-    from benchmarks.v8.inference import extract
-
-    with torch.inference_mode():
-        images = torch.from_numpy(np.stack(patches)).to(device)
-        return extract(net, images).mean((2, 3)).cpu().numpy()
-
-
 def proposals(image, boxes):
-    from benchmarks.v8.page_evidence import overlap
-
     h, w = image.shape[:2]
     # Close small gaps along irregular cut edges without joining nearby handwriting.
     blur = cv2.GaussianBlur(image, (5, 5), 1)
@@ -86,8 +77,6 @@ def distinct(image, b, step):
 
 def semantic(image, heat, occupied):
     """Find photo-like islands missed by the inset mask and closed contours."""
-    from benchmarks.v8.page_evidence import overlap
-
     h, w = image.shape[:2]
     step = max(h, w) / len(heat)
     mask = (heat > 1).astype("uint8")
@@ -148,9 +137,8 @@ def select(boxes, extra, zoom, context):
     return keep
 
 
-def adjust(net, weights, page_weights, features, image, boxes, device="cpu"):
-    from benchmarks.v8.verifier import cells
-
+def adjust(embed, weights, page_weights, features, image, boxes):
+    """``embed`` maps a list of RGB patches to pooled encoder features."""
     if not 1 <= len(boxes) <= 10:
         return boxes
     extra = proposals(image, boxes)
@@ -161,10 +149,10 @@ def adjust(net, weights, page_weights, features, image, boxes, device="cpu"):
     for b in boxes + extra:
         mask = cells(b, image.shape[1::-1])
         context.append(heat[mask].mean() if mask.sum() >= 4 else None)
-    return classify(net, weights, image, boxes, extra, context, device)
+    return classify(embed, weights, image, boxes, extra, context)
 
 
-def classify(net, weights, image, boxes, extra, context, device="cpu"):
+def classify(embed, weights, image, boxes, extra, context):
     n = len(boxes)
     suspect = n >= 3 and any(
         score is not None and (score < 0.5 or abs((b[-1] + 45) % 90 - 45) > 15)
@@ -173,5 +161,5 @@ def classify(net, weights, image, boxes, extra, context, device="cpu"):
     if not extra and not suspect:
         return boxes
     patches = [patch(image, b) for b in boxes + extra]
-    zoom = embed(net, patches, device) @ weights[:-1] + weights[-1]
+    zoom = embed(patches) @ weights[:-1] + weights[-1]
     return select(boxes, extra, zoom, context)

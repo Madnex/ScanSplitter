@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from scansplitter.edge_snap import _patch
+from ..edge_snap import _patch
 
 
 def evidence(gray, box):

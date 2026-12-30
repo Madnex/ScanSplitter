@@ -12,7 +12,7 @@ from torch.nn import functional as F
 from torchvision.models import MobileNet_V3_Small_Weights, mobilenet_v3_small
 
 from benchmarks.hillclimb import manifest, stats
-from benchmarks.v8.geometry import GRID, SIDE, target
+from scansplitter.detector_v8.geometry import GRID, SIDE, target
 
 
 def prepare(image):

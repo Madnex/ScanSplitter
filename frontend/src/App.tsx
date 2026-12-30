@@ -17,6 +17,7 @@ import { KeyboardShortcutsDialog } from "@/components/KeyboardShortcutsDialog";
 import { Button } from "@/components/ui/button";
 import { ProjectsRoot } from "@/components/projects/ProjectsRoot";
 import { uploadFile, detectBoxes, cropImages, exportZip, exportLocal, getImageUrl, isAbortError, FileConflictError, getModelStatuses, selectDirectory, startModelDownload } from "@/lib/api";
+import { detectionModelKeys } from "@/lib/detectionModels";
 import { findDuplicateName, withGeneratedNames } from "@/lib/naming";
 import { cropTargets, moveCroppedImage, nextPendingDetectionIndex } from "@/lib/quickMode";
 import { buildExportPayload } from "@/lib/utils";
@@ -27,7 +28,6 @@ type OutputFormat = "jpeg" | "png";
 
 // Max number of prior box-states kept per scan (file+page) for delete undo.
 const MAX_UNDO_ENTRIES = 20;
-const MOBILE_SAM_MODEL_KEYS: ModelKey[] = ["mobilesam_encoder", "mobilesam_decoder"];
 
 interface DetectionTarget {
   sessionId: string;
@@ -78,7 +78,7 @@ function App() {
     gridzoomPreset: localStorage.getItem("scansplitter_gridzoom_preset"),
   });
 
-  // Model download status (orientation + MobileSAM)
+  // Model download status (orientation + detection)
   const [modelStatuses, setModelStatuses] = useState<Record<ModelKey, ModelStatus> | null>(null);
 
   // Loading states
@@ -206,12 +206,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const modelKeys: ModelKey[] =
-      settings.detectionMode === "scansplitterv7" ||
-      settings.detectionMode === "scansplitterv5" ||
-      settings.detectionMode === "scansplitterv4"
-        ? MOBILE_SAM_MODEL_KEYS
-        : [];
+    const modelKeys = detectionModelKeys(settings.detectionMode);
     if (modelKeys.length === 0) return;
 
     (async () => {
@@ -332,13 +327,7 @@ function App() {
     }
 
     try {
-      if (
-        settings.detectionMode === "scansplitterv7" ||
-      settings.detectionMode === "scansplitterv5" ||
-        settings.detectionMode === "scansplitterv4"
-      ) {
-        await Promise.all(MOBILE_SAM_MODEL_KEYS.map(ensureModelReady));
-      }
+      await Promise.all(detectionModelKeys(settings.detectionMode).map(ensureModelReady));
       // The model-download wait above has no abort support; re-check before
       // firing the actual detect request in case we were superseded meanwhile.
       if (controller.signal.aborted) return;

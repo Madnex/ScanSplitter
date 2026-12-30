@@ -11,10 +11,10 @@ import torch
 
 from benchmarks.evaluate import as_rect
 from benchmarks.hillclimb import cache, evaluator, manifest, metrics, stats
-from benchmarks.v8.geometry import interior_support, proposals
 from benchmarks.v8.train import backbone, decoder, features, prepare
 from scansplitter.benchmark_metrics import rotated_iou
 from scansplitter.detector_v7 import _tighten_rect
+from scansplitter.detector_v8.geometry import interior_support, proposals
 from scansplitter.edge_snap import SnapConfig, _gray_work, snap_rect
 
 

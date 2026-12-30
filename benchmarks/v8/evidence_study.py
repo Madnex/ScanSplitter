@@ -15,8 +15,8 @@ from benchmarks.v8.archive_data import archive_cases
 from benchmarks.v8.blind_study import MANIFEST, interval
 from benchmarks.v8.boundary_study import archive_inputs, read, rescale
 from benchmarks.v8.candidate import decode_page
-from benchmarks.v8.local import grayscale
 from benchmarks.v8.study import inputs
+from scansplitter.detector_v8.local import grayscale
 
 
 def blind_inputs(base, dataset):

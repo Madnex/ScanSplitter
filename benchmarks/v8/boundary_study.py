@@ -10,11 +10,12 @@ import numpy as np
 import torch
 
 from benchmarks.hillclimb import manifest, metrics, stats
-from benchmarks.v8 import boundary, inference, layout, train_boundary
+from benchmarks.v8 import inference, train_boundary
 from benchmarks.v8.archive_data import archive_cases
 from benchmarks.v8.evaluate import v7_boxes
-from benchmarks.v8.local import decode, grayscale
 from benchmarks.v8.study import inputs
+from scansplitter.detector_v8 import boundary, layout
+from scansplitter.detector_v8.local import decode, grayscale
 
 
 def read(case):

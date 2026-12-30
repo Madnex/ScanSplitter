@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from benchmarks.v8 import boundary, page_evidence
+from . import boundary, page_evidence
 
 # Leave context beyond the search window for the dilated convolutions.
 CONTEXT = 40
@@ -63,14 +63,10 @@ def refine(boxes, logits):
     return result
 
 
-def adjust(edge, tilt, gray, boxes):
-    import torch
-
+def adjust(predict, gray, boxes):
+    """``predict`` maps edge profiles (sides, channels, offsets) to offset logits."""
     if not boxes:
         return []
     radius = (WIDE if len(boxes) > 1 else boundary.RADIUS) + CONTEXT
     samples = np.concatenate([boundary.profiles(gray, b, radius) for b in boxes])
-    with torch.inference_mode():
-        x = torch.from_numpy(samples)
-        logits = (edge(x) + tilt(x)) * 0.5
-        return refine(boxes, logits.reshape(len(boxes), 4, -1).numpy())
+    return refine(boxes, predict(samples).reshape(len(boxes), 4, -1))

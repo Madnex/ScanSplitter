@@ -45,6 +45,7 @@ describe("SettingsPanel crop actions", () => {
     expect(html).toContain("Advanced photo settings");
     expect(html).toContain("Edge cleanup");
     expect(html).toContain('<option value="scansplitterv7">ScanSplitter v7 (recommended)</option>');
+    expect(html).toContain('<option value="scansplitterv8">');
     expect(html).toContain('<option value="conservative" selected="">Conservative</option>');
     expect(html).toContain('<option value="tight">Tight</option>');
   });

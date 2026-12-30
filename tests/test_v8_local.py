@@ -4,10 +4,10 @@ import cv2
 import numpy as np
 import pytest
 
-from benchmarks.v8.align import align
-from benchmarks.v8.geometry import target
-from benchmarks.v8.local import decode, select
-from benchmarks.v8.postprocess import filter_boxes, inner_oval, paired_windows
+from scansplitter.detector_v8.align import align
+from scansplitter.detector_v8.geometry import target
+from scansplitter.detector_v8.local import decode, select
+from scansplitter.detector_v8.postprocess import filter_boxes, inner_oval, paired_windows
 
 
 def test_angle_follows_shared_edges_and_stays_put_without_them():
@@ -76,7 +76,7 @@ def test_tissue_requires_sharper_photos_elsewhere_on_the_spread():
 
 
 def test_bare_paper_cutout_and_rectangular_print():
-    from benchmarks.v8.postprocess import isolated_cutout
+    from scansplitter.detector_v8.postprocess import isolated_cutout
 
     gray = np.full((400, 400), 225, np.uint8)
     box = [200, 200, 300, 300, 0]

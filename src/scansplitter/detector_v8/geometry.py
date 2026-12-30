@@ -1,4 +1,4 @@
-"""Geometry for the experimental local photo-interior detector."""
+"""Geometry for the photo-interior mask."""
 
 import cv2
 import numpy as np
