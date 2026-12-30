@@ -717,3 +717,94 @@ run_experiment crop_study "$root" "$trial" --device mps --stress
 run_experiment crop_study "$root" "$trial" --external
 run_experiment guard "$root/v8-dino-01" --boundary "$root/v8-boundary-01" --enhanced-output "$trial" --verifier-path "$root/v8-verifier-01/full.npy" --precision-directory "$root/v8-precision-01" --crop-directory "$trial"
 ```
+
+## Retraining on archive portraits and decorative artwork
+
+The new data is **partially labeled for crop classification**. Do not treat
+unmarked regions as negatives or score whole-page precision on these
+annotations. The two archives on Vulcan contain the selected JPEG pages
+and a pages.json with source URLs, source rights metadata, checksums,
+volume-level splits and agent-labeled boxes. The Internet Archive items
+were marked public domain by their contributors. Each split keeps whole
+volumes together. The loader rejects overlap by item ID or image hash
+with existing dev and public collections, and between the new datasets.
+
+| Collection | Pages | Volumes | Training crops | Test crops |
+| --- | ---: | ---: | ---: | ---: |
+| v8-portrait-data-01 | 76 | 19 | 172 photos, 94 other | 59 photos, 16 other |
+| v8-cutout-data-01 | 34 | 6 | 170 photos, 13 other | 18 photos, 4 other |
+
+Examples include [Charlotte Roese's album](https://archive.org/details/cmlpl_000893),
+[the 1919 BCHS yearbook](https://archive.org/details/1919-bchs-yearbook),
+[The Floral Art of Japan](https://archive.org/details/Conder47799) and
+[architectural ornaments](https://archive.org/details/1872ArchitecturalOrnamentsPapierMacheCompany).
+The second collection adds 122 training photos below 2% of their page.
+Many are from the same few books. Printed yearbook portraits are a harder
+layout task than isolated rectangular prints in conventional albums.
+
+The first run (`e7259b3`, `v8-portrait-01`) added the first collection to
+the existing 2,734 training regions. The second (`7f88724`,
+`v8-portrait-02`) used both. The encoder, proposal rules and thresholds
+stayed fixed. Both runs fit five album-held-out classifiers for the
+original dev and archive evaluation and one full classifier for independent
+inputs. The 97 new test crops from eight volumes never enter fitting.
+The six first-round test sources had already been evaluated once.
+
+On 449 new training crops, five-fold validation by volume compared the
+old model, adding real crops, and adding two transformed views per crop.
+Photo transformations simulate low resolution, paper around hand-cut
+outlines and neutral, sepia or blue tones. Other crops get quarter turns.
+At the existing admission threshold (logit > 2), these variants accepted
+340, 341 and 340 of 342 photos and 8, 6 and 4 of 107 non-photos. The
+augmented version went forward to the page tests.
+
+On the combined held-out crops, the original and both retrained models
+accepted 75/77 supplied photos and 0/20 non-photos. At the separate veto
+threshold (logit < 0), 13, 17 and 19 non-photos respectively qualified
+for removal and no photos did. Actual removal also requires page-level
+evidence. The final model passed all 19 tiny photos when given the boxes,
+as did the original. On the full scans, only 13/77 labeled photos had
+any candidate at IoU ≥ 0.5, including 0/19 tiny photos. Both models found
+the same 13. This MPS diagnostic counts matches only, before area limits.
+
+Both retrained versions had identical scores on all 68 public album pages.
+Compared with `v8-crops-02`, only the decorated portrait page changed.
+The remaining floral detection disappeared. Mean BQ rose from 92.45% to
+92.89% (paired 95% album bootstrap change 0 to +1.37 points), correct
+counts rose from 62 to 63 and false positives fell from five to four.
+Both matched 166/177 photos and left 44 pages edit-free. Applying the app
+area limits gave 92.75%. The saved Claude Code Opus result was 94.94%,
+173 matches and 55 edit-free pages. These agent-labeled public pages
+informed the experiment. No new cloud calls or protected-tier queries
+were made. The `previous` field in crop_study reports refers to the older
+precision detector. For the retraining comparison, use the `crops` rows
+from each run's blind-scores.json, paired by page ID.
+
+Both runs tied the prior 96.22% BQ on 185 dev scans. Dev p95 estimates
+of 2.60 and 2.79 s exceeded the target. CPU p95 on the public set was
+1.28 and 1.39 s excluding image decode. On the exploratory archive the
+first run preserved all 69 scores (96.16% BQ), while the second lost a
+real print on a nine-photo Morton family page (96.08% BQ). Prefer the
+first checkpoint for further offline comparisons. Neither qualifies
+for promotion. Both passed the synthetic guard against v7. Small-print recall needs better region proposals.
+
+To reproduce, unpack both matching dataset ZIPs under the hillclimb root
+on External alongside the original verifier, precision and crop studies.
+Use the DINOv2 environment and fresh output directories. Run the first
+study before the second to provide the first checkpoint for comparison.
+
+```sh
+root="$SCANSPLITTER_REAL_BENCHMARK_DIR/hillclimb"
+for number in 01 02; do
+  trial="$root/v8-portrait-$number"
+  extra=()
+  if [ "$number" = 02 ]; then extra=(--cutouts); fi
+  run_experiment portrait_study "$root" "$trial" --device mps --augmented "${extra[@]}"
+  run_experiment portrait_study "$root" "$trial" --device mps --test
+  run_experiment portrait_recall "$root" "$trial" --device mps
+  run_experiment crop_study "$root" "$trial" --device mps --reuse
+  run_experiment crop_study "$root" "$trial" --device mps --stress
+  run_experiment crop_study "$root" "$trial" --external
+  run_experiment guard "$root/v8-dino-01" --boundary "$root/v8-boundary-01" --enhanced-output "$trial" --verifier-path "$root/v8-verifier-01/full.npy" --precision-directory "$root/v8-precision-01" --crop-directory "$trial"
+done
+```
