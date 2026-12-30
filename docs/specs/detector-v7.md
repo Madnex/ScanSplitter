@@ -1,6 +1,7 @@
 # Detector v7 (`scansplitterv7`)
 
-Status: DEFAULT detector. Binding: keep this file updated in the same commit as
+Status: SELECTABLE. Default until 0.9.0; v8 replaced it
+(`detector-v8.md`). Binding: keep this file updated in the same commit as
 any change to `src/scansplitter/detector_v7.py`. v5 stays selectable ("v5 ·
 Previous"), and stored projects with older modes keep working; the removed
 synthetic-tuned v6 (`scansplitterv6`) maps to v7.

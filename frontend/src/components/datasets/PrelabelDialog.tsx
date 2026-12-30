@@ -55,7 +55,7 @@ export function PrelabelDialog({ target, count: initialCount, onClose, onDone }:
         Proposals only. Silver is set automatically when the detectors agree on the count and every box matches at IoU 0.90 or more; gold always needs a human.
       </p>
       <div className="mt-4 space-y-2 text-sm">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={v7} onChange={(e) => setV7(e.target.checked)} /> v7 (default detector, runs locally)</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={v7} onChange={(e) => setV7(e.target.checked)} /> v7 (runs locally)</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={v5} onChange={(e) => setV5(e.target.checked)} /> v5 (runs locally)</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={vlm} onChange={(e) => setVlm(e.target.checked)} /> VLM via OpenRouter (external, costs money)</label>
         <CloudModelNote info={cloudInfo.openrouter} detector="vlm" className="pl-6 !text-xs" />

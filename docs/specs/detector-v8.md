@@ -1,6 +1,7 @@
 # Detector v8 (`scansplitterv8`)
 
-Status: SELECTABLE. v7 is still the default. Binding: keep this file
+Status: DEFAULT local detector since 0.10.0. v7 stays selectable, and stored
+projects keep their detector. Binding: keep this file
 updated in the same commit as any change to `src/scansplitter/detector_v8/`.
 
 ## Contract
@@ -70,5 +71,5 @@ Overlapping prints, very small cutouts and loose crops around mats. The default
 
 - Encoder published on 2026-12-30 in the `models-v2` GitHub release. The app's
   download and checksum check were verified against it.
-- Sealed evaluation done (below). The default is still v7. Changing it is a
-  product decision that also has to weigh the longer runtime.
+- Jan made v8 the default on 2026-12-30, based on the sealed result and the
+  gate comparison with v7.

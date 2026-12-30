@@ -12,8 +12,8 @@ describe("detectionModelKeys", () => {
 
 describe("modeForChoice", () => {
   it("returns to the recommended local detector after cloud or album modes", () => {
-    expect(modeForChoice("local")).toBe("scansplitterv7");
-    expect(modeForChoice("photos")).toBe("scansplitterv7");
+    expect(modeForChoice("local")).toBe("scansplitterv8");
+    expect(modeForChoice("photos")).toBe("scansplitterv8");
     expect(modeForChoice("cloud")).toBe("openrouter");
     expect(modeForChoice("gridzoom")).toBe("gridzoom");
     expect(modeForChoice("album")).toBe("album-splitter");

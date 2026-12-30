@@ -1,7 +1,7 @@
 import type { DetectionMode, ModelKey } from "@/types";
 
 /** Local photo detector used by default and when leaving a cloud or album mode. */
-export const DEFAULT_LOCAL_MODE: DetectionMode = "scansplitterv7";
+export const DEFAULT_LOCAL_MODE: DetectionMode = "scansplitterv8";
 
 /** Detection mode behind a value of the "Split into" and "Detection" menus. */
 export function modeForChoice(choice: string): DetectionMode {
