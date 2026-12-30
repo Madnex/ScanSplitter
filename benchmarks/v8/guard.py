@@ -8,7 +8,7 @@ from pathlib import Path
 from benchmarks.hillclimb import evaluator, guard
 
 
-def check(run, boundary=None):
+def check(run, boundary=None, enhanced_output=None):
     digest = hashlib.sha256()
     for path in [*sorted(Path(__file__).parent.glob("*.py")), run / "encoder.pt", run / "full.pt"]:
         digest.update(path.read_bytes())
@@ -16,12 +16,19 @@ def check(run, boundary=None):
     if boundary:
         digest.update((boundary / "edge5.pt").read_bytes())
         options.update(boundary_directory=str(boundary.resolve()), archive_filter=True)
+    if enhanced_output:
+        if not boundary:
+            raise ValueError("Specify --boundary for page evidence")
+        enhanced_output.mkdir(exist_ok=True)
+        options["enhanced"] = True
     candidate = evaluator.Candidate(
         "benchmarks.v8.candidate:detect",
         {"directory": str(run.resolve()), "version": digest.hexdigest(), **options},
     )
     result = guard.synthetic_drop(candidate, evaluator.Candidate(), workers=1)
-    ((boundary or run) / "guard.json").write_text(json.dumps(result, indent=2) + "\n")
+    ((enhanced_output or boundary or run) / "guard.json").write_text(
+        json.dumps(result, indent=2) + "\n"
+    )
     print(result)
 
 
@@ -29,4 +36,5 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("run", type=Path)
     p.add_argument("--boundary", type=Path)
+    p.add_argument("--enhanced-output", type=Path)
     check(**vars(p.parse_args()))
