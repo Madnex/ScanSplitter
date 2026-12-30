@@ -3,6 +3,7 @@ import type { DetectionSettings } from "@/types";
 import { useCloudDetectors, useOpenRouterConfigured } from "@/lib/capabilities";
 import { CloudModelNoteForMode, GridZoomPresetSelect } from "@/components/CloudUsage";
 import { selectedPreset } from "@/lib/cloudUsage";
+import { modeForChoice } from "@/lib/detectionModels";
 
 /** Same settings and labels for temporary and persistent scans. */
 export function DetectionControls({ settings, onChange, disabled = false }: {
@@ -25,12 +26,12 @@ export function DetectionControls({ settings, onChange, disabled = false }: {
   const selectClass = "mt-2 h-11 min-w-0 w-full rounded-md border bg-background px-3 text-base";
   return <fieldset disabled={disabled} className="min-w-0 space-y-4 text-base leading-relaxed disabled:opacity-60">
     <legend className="sr-only">Detection and crop settings</legend>
-    <label className="block">Split into<select className={selectClass} value={album ? "album" : "photos"} onChange={e => update({ detectionMode: e.target.value === "album" ? "album-splitter" : "scansplitterv5" })}>
+    <label className="block">Split into<select className={selectClass} value={album ? "album" : "photos"} onChange={e => update({ detectionMode: modeForChoice(e.target.value) })}>
       <option value="photos">Photos</option><option value="album">Album pages</option>
     </select></label>
     {album ? <label className="block">Page layout<select className={selectClass} value={settings.albumLayout} onChange={e => update({ albumLayout: e.target.value as DetectionSettings["albumLayout"] })}>
       <option value="auto">Auto-detect layout</option><option value="single">One physical page</option><option value="spread">Two-page spread</option>
-    </select></label> : <label className="block">Detection<select className={selectClass} value={gridzoom ? "gridzoom" : cloud ? "cloud" : "local"} onChange={e => update({ detectionMode: e.target.value === "gridzoom" ? "gridzoom" : e.target.value === "cloud" ? "openrouter" : "scansplitterv5" })}>
+    </select></label> : <label className="block">Detection<select className={selectClass} value={gridzoom ? "gridzoom" : cloud ? "cloud" : "local"} onChange={e => update({ detectionMode: modeForChoice(e.target.value) })}>
       <option value="local">Local · Recommended</option><option value="cloud">Cloud AI</option>{(openRouterConfigured || gridzoom) && <option value="gridzoom">Cloud AI · Grid + zoom (slower, more precise)</option>}
     </select></label>}
     {album && <p className="text-sm text-muted-foreground">Album pages are detected locally.</p>}

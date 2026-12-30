@@ -17,7 +17,7 @@ import { KeyboardShortcutsDialog } from "@/components/KeyboardShortcutsDialog";
 import { Button } from "@/components/ui/button";
 import { ProjectsRoot } from "@/components/projects/ProjectsRoot";
 import { uploadFile, detectBoxes, cropImages, exportZip, exportLocal, getImageUrl, isAbortError, FileConflictError, getModelStatuses, selectDirectory, startModelDownload } from "@/lib/api";
-import { detectionModelKeys } from "@/lib/detectionModels";
+import { DEFAULT_LOCAL_MODE, detectionModelKeys } from "@/lib/detectionModels";
 import { findDuplicateName, withGeneratedNames } from "@/lib/naming";
 import { cropTargets, moveCroppedImage, nextPendingDetectionIndex } from "@/lib/quickMode";
 import { buildExportPayload } from "@/lib/utils";
@@ -73,7 +73,7 @@ function App() {
     autoRotate: true,
     edgeCleanupMode: "tight",
     autoDetect: true,
-    detectionMode: "scansplitterv7",
+    detectionMode: DEFAULT_LOCAL_MODE,
     albumLayout: "auto",
     gridzoomPreset: localStorage.getItem("scansplitter_gridzoom_preset"),
   });
