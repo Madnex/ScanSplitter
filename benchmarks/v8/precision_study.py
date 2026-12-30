@@ -10,7 +10,7 @@ import numpy as np
 import torch
 
 from benchmarks.hillclimb import cache, metrics, stats
-from benchmarks.v8 import boundary, inference, train_boundary, verifier
+from benchmarks.v8 import boundary, crops, inference, train_boundary, verifier
 from benchmarks.v8.archive_data import archive_cases
 from benchmarks.v8.blind_study import MANIFEST, interval
 from benchmarks.v8.boundary_study import read, rescale
@@ -39,38 +39,43 @@ def fit(out, cases, device):
     (out / "folds.json").write_text(json.dumps(folds))
 
 
-def record(rows, case, pred, elapsed):
+def record(rows, case, pred, elapsed, key_name="precision"):
     area = np.prod(case["image_size"])
     standard = [b for b in pred if 0.02 <= b[2] * b[3] / area <= 0.80]
-    for key, boxes in (("precision", pred), ("standard", standard)):
+    for key, boxes in ((key_name, pred), ("standard", standard)):
         rows[key].append(
             metrics.public_row(case, metrics.score_scan(case["rectangles"], boxes), elapsed)
         )
 
 
-def summarize(rows):
+def summarize(rows, key_name="precision"):
     report = {key: metrics.aggregate(scans) for key, scans in rows.items()}
     for key in rows:
         if not report[key]["runtime_p95"]:
             for field in ("runtime_p50", "runtime_p95"):
                 del report[key][field]
-    report["change_95"] = interval(rows["precision"], rows["previous"])
+    report["change_95"] = interval(rows[key_name], rows["previous"])
     return report
 
 
 @torch.inference_mode()
-def development(root, out, device):
+def development(root, out, device, *, with_crops=False):
+    precision = root / "v8-precision-01" if with_crops else out
+    key = "crops" if with_crops else "precision"
     base = root / "v8-dino-01"
     edges = root / "v8-boundary-01"
     checks = root / "v8-verifier-01"
-    folds = json.loads((out / "folds.json").read_text())
+    folds = json.loads((precision / "folds.json").read_text())
     if folds != json.loads((edges / "folds.json").read_text()):
         raise ValueError("Incompatible boundary folds")
     held = json.loads((checks / "folds.json").read_text())
     by_id = {scan: f for f, group in enumerate(held) for scan in group}
     weights = [np.load(checks / f"fold{i}.npy") for i in range(len(held))]
     models = [
-        (train_boundary.restore(edges / f"edge{i}.pt"), train_boundary.restore(out / f"a{i}.pt"))
+        (
+            train_boundary.restore(edges / f"edge{i}.pt"),
+            train_boundary.restore(precision / f"a{i}.pt"),
+        )
         for i in range(6)
     ]
     net, head = inference.restore(base / "encoder.pt", base / "full.pt")
@@ -84,15 +89,22 @@ def development(root, out, device):
             base / "full.pt",
             edges / "edge5.pt",
             checks / "full.npy",
-            out / "a5.pt",
+            precision / "a5.pt",
         )
     )
+    if with_crops:
+        if held != json.loads((out / "folds.json").read_text()):
+            raise ValueError("Crop fold mismatch")
+        crop_weights = [np.load(out / f"crop{i}.npy") for i in range(len(held))]
+        zoom_net, _ = inference.restore(base / "encoder.pt", base / "full.pt")
+        previous = json.loads((precision / "scores.json").read_text())
+        size += (out / "crop5.npy").stat().st_size
     report = {"model_bytes": size, "feature_device": device}
     results = {}
     archive = ((5, c, None, 0) for c in archive_cases(root / "v8-archive-01"))
     for tag, source in (("dev", inputs(base, inference.dev())), ("archive", archive)):
-        old = {r["id"]: r for r in previous[tag]["verified"]}
-        rows = results[tag] = {"previous": [], "precision": [], "standard": []}
+        old = {r["id"]: r for r in previous[tag]["precision" if with_crops else "verified"]}
+        rows = results[tag] = {"previous": [], key: [], "standard": []}
         for f, case, prob, runtime in source:
             ident = case["id"]
             if tag == "dev" and (ident not in folds[f] or by_id[ident] != f):
@@ -110,51 +122,76 @@ def development(root, out, device):
             gray = grayscale(image)
             boxes = decode_page(prob, gray, edge, enhanced=True, tilt=tilt)
             boxes = verifier.verify(weights[by_id[ident]], pooled_input, boxes, gray.shape[::-1])
+            if with_crops:
+                small = cv2.resize(image, gray.shape[::-1], interpolation=cv2.INTER_AREA)
+                boxes = crops.adjust(
+                    zoom_net,
+                    crop_weights[by_id[ident]],
+                    weights[by_id[ident]],
+                    pooled_input,
+                    small,
+                    boxes,
+                )
             pred = rescale(boxes, max(case["image_size"]) / max(gray.shape))
             elapsed = float(runtime + time.perf_counter() - start) if tag == "dev" else 0
-            record(rows, case, pred, elapsed)
+            record(rows, case, pred, elapsed, key)
         if old:
             raise ValueError("Missing reference pages")
-        report[tag] = summarize(rows)
+        report[tag] = summarize(rows, key)
         if tag == "dev":
             report[tag]["checks"] = stats.acceptance_rule(
-                *[[r["box_quality"] for r in rows[key]] for key in ("precision", "previous")],
-                report[tag]["precision"]["runtime_p95"],
+                *[[r["box_quality"] for r in rows[name]] for name in (key, "previous")],
+                report[tag][key]["runtime_p95"],
                 model_bytes=size,
             )
-        print(tag, report[tag]["precision"], flush=True)
+        print(tag, report[tag][key], flush=True)
     (out / "scores.json").write_text(json.dumps(results, indent=2) + "\n")
     (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
-def external(root, out):
+def external(root, out, *, with_crops=False):
+    precision = root / "v8-precision-01" if with_crops else out
+    key = "crops" if with_crops else "precision"
     dataset = root / "v8-blind-01"
     if cache.sha256_file(dataset / "pages.json") != MANIFEST:
         raise ValueError("Frozen manifest mismatch")
     cases = archive_cases(dataset)
     previous = json.loads((root / "v8-verifier-01/blind-scores.json").read_text())["verified"]
+    if with_crops:
+        previous = json.loads((precision / "blind-scores.json").read_text())["precision"]
     opus = json.loads((root / "v8-claude-01/combined-scores.json").read_text())["opus"]
     base = root / "v8-dino-01"
     net, head = inference.restore(base / "encoder.pt", base / "full.pt")
     edge = train_boundary.restore(root / "v8-boundary-01/edge5.pt")
-    tilt = train_boundary.restore(out / "a5.pt")
+    tilt = train_boundary.restore(precision / "a5.pt")
     weights = np.load(root / "v8-verifier-01/full.npy")
-    rows = {"previous": previous, "precision": [], "standard": []}
+    crop_weights = np.load(out / "crop5.npy") if with_crops else None
+    rows = {"previous": previous, key: [], "standard": []}
     torch.set_num_threads(6)
     for case in cases:
         image = read(case)
         start = time.perf_counter()
         boxes, scale = predict_boxes(
-            net, head, image, edge, archive_filter=True, enhanced=True, weights=weights, tilt=tilt
+            net,
+            head,
+            image,
+            edge,
+            archive_filter=True,
+            enhanced=True,
+            weights=weights,
+            tilt=tilt,
+            crop_weights=crop_weights,
         )
         pred = rescale(boxes, scale)
-        record(rows, case, pred, time.perf_counter() - start)
-    report = summarize(rows)
-    report["opus_minus_precision_95"] = interval(opus, rows["precision"])
-    report["tilt_sha256"] = cache.sha256_file(out / "a5.pt")
+        record(rows, case, pred, time.perf_counter() - start, key)
+    report = summarize(rows, key)
+    report[f"opus_minus_{key}_95"] = interval(opus, rows[key])
+    report["tilt_sha256"] = cache.sha256_file(precision / "a5.pt")
+    if with_crops:
+        report["crop_sha256"] = cache.sha256_file(out / "crop5.npy")
     (out / "blind-scores.json").write_text(json.dumps(rows, indent=2) + "\n")
     (out / "blind.json").write_text(json.dumps(report, indent=2) + "\n")
-    print(report["precision"])
+    print(report[key])
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 import torch
 
-from benchmarks.v8 import layout, page_evidence, precision, train_boundary, verifier
+from benchmarks.v8 import crops, layout, page_evidence, precision, train_boundary, verifier
 from benchmarks.v8.inference import extract, prepare, restore
 from benchmarks.v8.local import decode, grayscale
 from scansplitter.detector import _v5_regions_from_rectangles
@@ -44,13 +44,15 @@ def decode_page(prob, gray, edge, *, archive_filter=True, enhanced=False, tilt=N
     return [page_evidence.oval(gray, b) for b in boxes] if enhanced else boxes
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=2)
 def _verifier(path):
     return np.load(path, allow_pickle=False)
 
 
 @torch.inference_mode()
-def predict_boxes(net, head, bgr, edge, *, archive_filter, enhanced, weights=None, tilt=None):
+def predict_boxes(
+    net, head, bgr, edge, *, archive_filter, enhanced, weights=None, tilt=None, crop_weights=None
+):
     features = extract(net, torch.from_numpy(prepare(bgr)[None]))
     prob = head(features).sigmoid()[0, 0].numpy()
     gray = grayscale(bgr)
@@ -59,6 +61,11 @@ def predict_boxes(net, head, bgr, edge, *, archive_filter, enhanced, weights=Non
     )
     if weights is not None:
         boxes = verifier.verify(weights, features[0].numpy(), boxes, gray.shape[::-1])
+    if crop_weights is not None:
+        if weights is None:
+            raise ValueError("Crop verification requires page weights")
+        image = cv2.resize(bgr, gray.shape[::-1], interpolation=cv2.INTER_AREA)
+        boxes = crops.adjust(net, crop_weights, weights, features[0].numpy(), image, boxes)
     return boxes, max(bgr.shape[:2]) / max(gray.shape)
 
 
@@ -74,6 +81,7 @@ def detect(
     enhanced=False,
     verifier_path=None,
     precision_directory=None,
+    crop_directory=None,
 ):
     """Run one scan from a trusted local experiment directory."""
     net, head = _load(Path(directory))
@@ -81,6 +89,7 @@ def detect(
     edge = _edge(Path(boundary_directory) / "edge5.pt") if boundary_directory else None
     weights = _verifier(Path(verifier_path)) if verifier_path else None
     tilt = _tilt(Path(precision_directory) / "a5.pt") if precision_directory else None
+    crop_weights = _verifier(Path(crop_directory) / "crop5.npy") if crop_directory else None
     boxes, scale = predict_boxes(
         net,
         head,
@@ -90,6 +99,7 @@ def detect(
         enhanced=enhanced,
         weights=weights,
         tilt=tilt,
+        crop_weights=crop_weights,
     )
     boxes = [[x * scale, y * scale, w * scale, h * scale, a] for x, y, w, h, a in boxes]
     rects = [((x, y), (w, h), a) for x, y, w, h, a in boxes]
