@@ -500,3 +500,66 @@ uncertain. Paired 95% album bootstrap intervals on the public sample
 were 0.00 to +4.57 points for the local improvement and −0.39 to +10.23
 for the remaining 4.32-point Opus lead. Preserve this sample for reporting,
 and use separate development data for any further changes.
+
+## Learned photo verification, 2026-12-30
+
+The candidate at `131f91f` adds a 4,740-byte NumPy weight file. Pass
+`verifier_path` pointing to `full.npy` along with the enhanced boundary
+configuration. It reuses the 1,152 DINOv2 channels from the segmentation
+pass. Each proposed crop contributes an average of cells in the central
+84% of its width and height, respecting orientation and page padding.
+The verifier rejects the page only if every crop has a raw logit below
+0.5. A crop with fewer than four cells keeps the page. A crop-by-crop
+veto would have removed genuine portraits from crowded pages. The
+page-level decision cannot fix individual boxes or remove a drawing
+beside a real photo.
+
+Training used 1,022 positive print regions and 4,375 negative windows
+from 185 dev scans, 69 archive pages, 24 covers and 83 book pages.
+Negative windows came from regular grids masked against the annotations.
+The linear logistic model uses class balancing, L2 regularization and
+feature normalization fitted within each training fold. Five folds keep
+album siblings together, including covers. The grid and threshold were
+assessed on development data. Only the full fitted verifier is used on
+the external samples. Repeating training on Vulcan produced identical
+weights.
+
+The additional book scans came from Internet Archive items marked
+Public Domain Mark 1.0, with provenance and hashes in each pages.json.
+The development set `v8-drawings-01` has 21 books (leaves 4, 7, 10, 13,
+one duplicate removed). The separate `v8-woodcuts-01` has 13 other books
+(leaves 15, 21, 32, 40). Both include text and blank pages alongside
+illustrations. All were visually screened as photo-free by the agent.
+Neither external set shared a group or image ID with verifier training.
+
+| Collection | Pages with false detections before | After |
+| --- | ---: | ---: |
+| 83 development book pages, out of fold | 27 | 6 |
+| 52 external book pages | 11 | 2 |
+| 8 empty pages in the frozen album sample | 1 | 0 |
+
+On the external books the paired 95% book bootstrap interval for the
+gain in correct rejections was +5.77 to +30.77 points. No dev, archive
+or cover BQ changed. On the 68 frozen pages the only change was one
+empty page. Mean BQ rose from 90.62% to 92.09% (change interval 0 to
++4.55 points), correct counts from 61 to 62 and zero-edit pages from
+43 to 44. The saved Opus result leads by 2.85 points (interval −0.99
+to +8.35). This sample has agent prelabels and has informed priorities.
+It cannot establish parity. With standard area limits BQ was 91.95%.
+Measured CPU p95 was 2.29 s excluding decode, during other benchmark
+work. The synthetic guard passed vs v7. Compared with the enhanced local
+predecessor, robust-dev and robust-holdout micro BQ fell by 0.32 and
+0.88 points respectively. Keep the verifier opt-in.
+
+To repeat with the DINOv2 environment, use a fresh output directory.
+The prior local and Claude Code reports are read from External.
+No cloud inference or protected-tier queries are involved.
+
+```sh
+root="$SCANSPLITTER_REAL_BENCHMARK_DIR/hillclimb"
+trial="$root/v8-verifier-replication"
+run_experiment verifier_study "$root" "$trial" --device mps
+run_experiment verifier_study "$root" "$trial" --external
+run_experiment verifier_study "$root" "$trial" --woodcuts
+run_experiment guard "$root/v8-dino-01" --boundary "$root/v8-boundary-01" --enhanced-output "$trial" --verifier-path "$trial/full.npy"
+```

@@ -145,16 +145,51 @@ def external(root, out):
     print("verified", report["verified"]["mean_bq"])
 
 
+@torch.inference_mode()
+def woodcuts(root, out):
+    """Paired negative control on unseen books, sharing a single CPU feature pass."""
+    dataset = root / "v8-woodcuts-01"
+    digest = "317a8546d55558dd9e423a9eb2ab0c793fc97cf1e35a6cfb44d23becc50397c0"
+    if cache.sha256_file(dataset / "pages.json") != digest:
+        raise ValueError("Woodcut manifest mismatch")
+    cases = archive_cases(dataset)
+    base = root / "v8-dino-01"
+    net, head = inference.restore(base / "encoder.pt", base / "full.pt")
+    edge = train_boundary.restore(root / "v8-boundary-01/edge5.pt")
+    weights = np.load(out / "full.npy", allow_pickle=False)
+    rows = {"previous": [], "verified": []}
+    torch.set_num_threads(6)
+    for case in cases:
+        image = read(case)
+        gray = grayscale(image)
+        z = inference.extract(net, torch.from_numpy(inference.prepare(image)[None]))
+        prob = head(z).sigmoid()[0, 0].numpy()
+        boxes = decode_page(prob, gray, edge, enhanced=True)
+        verified = verifier.verify(weights, z[0].numpy(), boxes, gray.shape[::-1])
+        for key, pred in (("previous", boxes), ("verified", verified)):
+            rects = rescale(pred, max(case["image_size"]) / max(gray.shape))
+            result = metrics.score_scan(case["rectangles"], rects)
+            rows[key].append(metrics.public_row(case, result, 0))
+    report = summary(rows)
+    (out / "woodcuts.json").write_text(json.dumps(report, indent=2) + "\n")
+    (out / "woodcuts-scores.json").write_text(json.dumps(rows, indent=2) + "\n")
+    print("woodcuts", report["verified"]["mean_bq"])
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("root", type=Path)
     p.add_argument("output", type=Path)
     p.add_argument("--device", default="cpu")
-    p.add_argument("--external", action="store_true")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--external", action="store_true")
+    mode.add_argument("--woodcuts", action="store_true")
     args = p.parse_args()
     cv2.setNumThreads(1)
     torch.set_num_threads(4)
-    if args.external:
+    if args.woodcuts:
+        woodcuts(args.root, args.output)
+    elif args.external:
         external(args.root, args.output)
     else:
         args.output.mkdir(parents=True, exist_ok=False)
