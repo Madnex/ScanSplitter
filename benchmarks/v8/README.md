@@ -563,3 +563,64 @@ run_experiment verifier_study "$root" "$trial" --external
 run_experiment verifier_study "$root" "$trial" --woodcuts
 run_experiment guard "$root/v8-dino-01" --boundary "$root/v8-boundary-01" --enhanced-output "$trial" --verifier-path "$trial/full.npy"
 ```
+
+## Crop precision and neighboring prints
+
+Frozen at `14bb14a` before scoring the 68 public pages. This opt-in
+experiment adds `precision_directory` to the verified configuration.
+Use `v8-precision-01` for that directory and keep the original boundary
+directory and verifier path. No product defaults changed.
+
+A second boundary classifier sees each training print at its annotated
+angle and with two random angle perturbations (standard deviations 0.6°
+and 1.3°). Both classifiers share one set of sampled strips. Average
+their logits, leave convolution context beyond the search window, and
+allow small median corrections on each side. The angle stays fixed.
+On pages with multiple prints, allow one larger repair per print, up
+to 45% of its original dimension from the original edge. This requires
+a strong transition and a size supported by other prints. Reject repairs
+that overlap a neighbor by more than 9% of the smaller box, and reject
+expansions that disrupt center alignment. Unconditionally widening the
+edge search hurt development quality.
+
+The five held-out development folds use the original CPU mask predictions,
+both corresponding edge heads and the verifier trained without that album.
+The 69 archive pages use full segmentation and edge heads and held-out
+verifier weights. The pretrained encoder ran on MPS for verifier features
+and archive masks. Development p95 of 2.31 s combines saved CPU inference
+with measured postprocessing, excluding image decode. The complete model
+is 44,584,437 bytes. The synthetic guard passed against v7. Micro BQ rose
+against the verifier by 0.85, 0.42 and 0.67 points on the original,
+robust-dev and robust-holdout suites.
+
+| Sample | Previous BQ | New BQ | Zero-edit pages | Correct counts |
+| --- | ---: | ---: | ---: | ---: |
+| Development | 95.84% | 96.22% | 131 → 140 | 184/185 |
+| Exploratory archive | 96.10% | 96.16% | 51 → 52 | 68/69 |
+| Frozen public | 92.09% | 92.24% | 44 → 44 | 62/68 |
+
+The paired 95% album bootstrap intervals for the change in BQ were
++0.15 to +0.65 points on dev, −0.12 to +0.25 on archive and −0.25 to
++0.55 on the public sample. Counts were unchanged on every page.
+The public run gained one zero-edit page and lost another. Tightness
+rose from 93.77% to 94.09% while coverage fell from 96.72% to 96.55%.
+All eight empty pages remained clear. CPU p95 was 1.62 s excluding
+decode. Applying 2–80% area limits gives 92.10% BQ and 61 correct counts.
+
+The saved Claude Code Opus result leads by 2.70 points (paired interval
+−1.19 to +8.23) and 11 zero-edit pages. Summing paired BQ differences
+on the six pages with incorrect local counts and dividing by 68 accounts
+for 2.25 points of that gap. This descriptive breakdown includes geometry
+errors on those pages. Prioritize missed prints and merged regions on
+development data. The agent-labeled public sample has informed priorities
+and cannot establish parity. No gate or sealed queries were made.
+
+To repeat with the DINOv2 environment and existing verifier artifacts:
+
+```sh
+root="$SCANSPLITTER_REAL_BENCHMARK_DIR/hillclimb"
+trial="$root/v8-precision-replication"
+run_experiment precision_study "$root" "$trial" --device mps
+run_experiment guard "$root/v8-dino-01" --boundary "$root/v8-boundary-01" --enhanced-output "$trial" --verifier-path "$root/v8-verifier-01/full.npy" --precision-directory "$trial"
+run_experiment precision_study "$root" "$trial" --external
+```
