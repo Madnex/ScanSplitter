@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 import torch
 
-from benchmarks.v8 import layout, page_evidence, train_boundary, verifier
+from benchmarks.v8 import layout, page_evidence, precision, train_boundary, verifier
 from benchmarks.v8.inference import extract, prepare, restore
 from benchmarks.v8.local import decode, grayscale
 from scansplitter.detector import _v5_regions_from_rectangles
@@ -19,10 +19,13 @@ def _load(directory):
     return restore(directory / "encoder.pt", directory / "full.pt")
 
 
+_tilt = lru_cache(maxsize=1)(train_boundary.restore)
 _edge = lru_cache(maxsize=1)(train_boundary.restore)
 
 
-def decode_page(prob, gray, edge, *, archive_filter=True, enhanced=False):
+def decode_page(prob, gray, edge, *, archive_filter=True, enhanced=False, tilt=None):
+    if tilt is not None and edge is None:
+        raise ValueError("Precision requires a boundary model")
     boxes = decode(prob, gray, gray.shape[::-1], archive_filter=archive_filter)
     if edge is None:
         if enhanced:
@@ -33,7 +36,11 @@ def decode_page(prob, gray, edge, *, archive_filter=True, enhanced=False):
         if page_evidence.empty_page(gray, prob, boxes):
             return []
         boxes = page_evidence.recover(gray, prob, boxes)
-    boxes = train_boundary.adjust(edge, gray, boxes)
+    boxes = (
+        train_boundary.adjust(edge, gray, boxes)
+        if tilt is None
+        else precision.adjust(edge, tilt, gray, boxes)
+    )
     return [page_evidence.oval(gray, b) for b in boxes] if enhanced else boxes
 
 
@@ -43,11 +50,13 @@ def _verifier(path):
 
 
 @torch.inference_mode()
-def predict_boxes(net, head, bgr, edge, *, archive_filter, enhanced, weights=None):
+def predict_boxes(net, head, bgr, edge, *, archive_filter, enhanced, weights=None, tilt=None):
     features = extract(net, torch.from_numpy(prepare(bgr)[None]))
     prob = head(features).sigmoid()[0, 0].numpy()
     gray = grayscale(bgr)
-    boxes = decode_page(prob, gray, edge, archive_filter=archive_filter, enhanced=enhanced)
+    boxes = decode_page(
+        prob, gray, edge, archive_filter=archive_filter, enhanced=enhanced, tilt=tilt
+    )
     if weights is not None:
         boxes = verifier.verify(weights, features[0].numpy(), boxes, gray.shape[::-1])
     return boxes, max(bgr.shape[:2]) / max(gray.shape)
@@ -64,14 +73,23 @@ def detect(
     boundary_directory=None,
     enhanced=False,
     verifier_path=None,
+    precision_directory=None,
 ):
     """Run one scan from a trusted local experiment directory."""
     net, head = _load(Path(directory))
     bgr = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2BGR)
     edge = _edge(Path(boundary_directory) / "edge5.pt") if boundary_directory else None
     weights = _verifier(Path(verifier_path)) if verifier_path else None
+    tilt = _tilt(Path(precision_directory) / "a5.pt") if precision_directory else None
     boxes, scale = predict_boxes(
-        net, head, bgr, edge, archive_filter=archive_filter, enhanced=enhanced, weights=weights
+        net,
+        head,
+        bgr,
+        edge,
+        archive_filter=archive_filter,
+        enhanced=enhanced,
+        weights=weights,
+        tilt=tilt,
     )
     boxes = [[x * scale, y * scale, w * scale, h * scale, a] for x, y, w, h, a in boxes]
     rects = [((x, y), (w, h), a) for x, y, w, h, a in boxes]

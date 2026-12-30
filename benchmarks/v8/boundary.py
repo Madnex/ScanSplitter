@@ -66,10 +66,10 @@ def move(box, offsets):
     ]
 
 
-def offsets(logits):
+def offsets(logits, *, dead_zone=2):
     """Posterior median with a small preference for the existing edge."""
     x = np.arange(-RADIUS, RADIUS + 1)
     scores = logits - 0.03 * np.abs(x)
     weights = np.exp(scores - scores.max(-1, keepdims=True))
     median = x[(weights.cumsum(-1) >= 0.5 * weights.sum(-1, keepdims=True)).argmax(-1)]
-    return np.where(abs(median) > 2, median, 0)
+    return np.where(abs(median) > dead_zone, median, 0)
