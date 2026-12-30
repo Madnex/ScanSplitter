@@ -394,3 +394,52 @@ file decoding and model load. Scores include eight negatives, two of
 which triggered false detections. Mean BQ was 95.45% on 24 single-print
 pages and 88.08% on 36 multi-print pages. Illustrated collages and small
 cyanotype cutouts were difficult. The sample has no paired cloud run.
+
+## Claude Code comparison on the frozen sample, 2026-12-30
+
+The benchmark-only adapter runs GridZoom's overview, crop rendering,
+refinement and conversion to rectangles with Claude Code 2.1.358 on a
+Claude Max login. It passes only prompts, captions and rendered public
+images to restricted sessions with tools disabled. The CLI supplies the
+model responses in place of the app's OpenRouter transport. No API key
+or Gemini run is involved. The CLI and the production service may handle
+images and model settings differently.
+
+Use the original unpacked test directory with its local `scores.json`.
+To rescore existing predictions offline on Vulcan, run
+
+```sh
+root="$SCANSPLITTER_REAL_BENCHMARK_DIR/hillclimb"
+uv run python -m benchmarks.v8.claude_study "$root/v8-blind-01" "$root/v8-claude-01" --score-only
+```
+
+Omitting `--score-only` invokes Claude Code for missing responses and
+uses subscription capacity. A fresh comparison needs a new empty output
+directory. Identical calls share a cache, including the Haiku overview
+for the mixed preset. Run times therefore aren't comparable. The scorer
+checks the pinned manifest, image hashes, page order and preset identity.
+It requires all 272 results. It also recomputes scores using the app's
+2%–80% area limits. Both sets of per-page scores are saved alongside the
+aggregate report. The intervals for differences resample whole albums
+in pairs using the same pages in each draw.
+
+| Detector | Mean BQ | Correct count | Zero edit | BQ with area limits |
+| --- | ---: | ---: | ---: | ---: |
+| Opus 5.5 | 94.94% | 64 | 55 | 94.28% |
+| Sonnet 5.5 | 93.82% | 66 | 46 | 93.21% |
+| Local v8 with boundaries | 89.14% | 60 | 42 | 89.00% |
+| Haiku 5.5 overview + Opus 5.5 refinement | 54.78% | 37 | 18 | 54.70% |
+| Haiku 5.5 | 48.10% | 43 | 13 | 47.81% |
+
+All configurations completed 68 pages. Two Sonnet pages needed retries
+after unparseable responses. No valid result was selected by score.
+Opus gained 5.80 points over local (paired 95% interval +0.61 to +11.98).
+Sonnet gained 4.68 points (−0.83 to +11.17). All Claude variants passed
+the eight negative pages. Local returned boxes on two, accounting for
+2.94 points of the overall gap. Among the 60 positive pages local reached
+91.03% and Opus 94.27%. Of 36 multi-print pages, the respective means
+were 88.08% and 92.64%. These are exploratory subgroup results on
+agent prelabels. Haiku's overview sometimes used the displayed image
+scale instead of the original pixel grid. The mixed preset can only
+refine crops around proposed boxes. These results do not evaluate the
+older Haiku hybrid, which used a different coordinate convention.
