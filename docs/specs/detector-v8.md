@@ -1,7 +1,6 @@
 # Detector v8 (`scansplitterv8`)
 
-Status: SELECTABLE. v7 stays the default until the sealed evaluation in
-`detector-improvement-program.md` supports a change. Binding: keep this file
+Status: SELECTABLE. v7 is still the default. Binding: keep this file
 updated in the same commit as any change to `src/scansplitter/detector_v8/`.
 
 ## Contract
@@ -44,6 +43,13 @@ implementation. Only training code needs PyTorch.
 | Data | v7 | v8 |
 | --- | ---: | ---: |
 | Real album gate, 72 scans, box quality | 0.57 | 0.89 |
+| Sealed albums, 67 scans, box quality | not run | 0.913 |
+
+The sealed run used the packaged detector with its default area limits at commit
+`5f1fb57`. An agent ran it at Jan's explicit request and kept only the totals:
+correct count on 89.6% of scans, no edits needed on 52.2%, F1 at IoU 0.5 of
+0.974 and at 0.85 of 0.852, coverage 0.983. Loose crops make up 60% of the
+remaining error, missed prints 21%, extra boxes 16% and clipped prints 3%.
 
 The cloud hybrid scored 0.94 on the same gate. The gate run used the PyTorch
 implementation with no area limits. The packaged detector reproduces that
@@ -60,13 +66,9 @@ blocked plain attention and other thread counts were not faster.
 Overlapping prints, very small cutouts and loose crops around mats. The default
 2% area limit also drops tiny photos.
 
-## Release steps
+## Release status
 
-1. Upload `scansplitter_v8_encoder.onnx` to the `models-v2` GitHub release. Until
-   then a new install cannot download it.
-2. A human runs the sealed evaluation before any default change:
-
-```sh
-uv run python -m benchmarks.hillclimb sealed --confirm-human-milestone \
-  --detector scansplitter.detector_v8:detect_photos_v8 --workers 2 --note "v8 release"
-```
+- Encoder published on 2026-12-30 in the `models-v2` GitHub release. The app's
+  download and checksum check were verified against it.
+- Sealed evaluation done (below). The default is still v7. Changing it is a
+  product decision that also has to weigh the longer runtime.
