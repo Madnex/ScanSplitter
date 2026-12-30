@@ -28,6 +28,10 @@ export interface ProjectBox {
   angle: number; // degrees
   filename?: string;
   caption?: string;
+  /** This photo's own date. When date or date_label is set, all three replace the scan's. */
+  date?: string;
+  date_precision?: DatePrecision;
+  date_label?: string;
   restoration?: ProjectRestorationOverrides;
 }
 

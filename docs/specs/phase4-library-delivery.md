@@ -57,7 +57,7 @@ digitization-manifest.csv
 ```
 
 - Metadata folders are ordered album, four-digit year from `date`, event;
-  absent components are skipped. Each present component uses `sanitize_name`.
+  a per-photo date sets the year for that photo. Absent components are skipped. Each present component uses `sanitize_name`.
   If all are absent the folder is `Unsorted`.
 - Folder organization applies to access copies and masters. Masters always
   have the top-level `masters/` prefix.
@@ -83,7 +83,7 @@ JSON is an array of records with:
 | `output` | Access-copy path in the artifact set. |
 | `master` | Master path, or null. |
 | `sha256` | SHA-256 of the access-copy bytes. |
-| `metadata` | Full normalized scan metadata with any per-photo caption override, except latitude/longitude are removed unless this request has `include_gps: true`. |
+| `metadata` | Full normalized scan metadata with any per-photo caption and date overrides, except latitude/longitude are removed unless this request has `include_gps: true`. |
 | `restoration` | Effective merged project settings plus per-box overrides used for the derivative. |
 
 CSV contains the columns `project_id,scan_id,box_id,source,output,master,sha256`.

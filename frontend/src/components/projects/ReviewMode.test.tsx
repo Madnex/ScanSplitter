@@ -135,3 +135,45 @@ it("keeps the draft and review context when saving before navigation fails", asy
   window.dispatchEvent(event);
   expect(event.defaultPrevented).toBe(true);
 });
+
+describe("per-photo date", () => {
+  // Echo the server: normalized box, details after the restoration overrides.
+  const echo = () => vi.mocked(patchProjectScan).mockImplementation(async (_pid, id, patch) => ({
+    id, revision: 1, flags: [], metadata: {}, status: "needs_review",
+    boxes: (patch.boxes ?? []).map(({ filename, caption, date, date_precision, date_label, ...rest }) => (
+      JSON.parse(JSON.stringify({ ...rest, filename, caption, date, date_precision, date_label })))),
+  }) as never);
+  const open = async () => {
+    render(<ReviewMode projectId="project-1" initialScanId="scan-1" onBack={vi.fn()} showToast={vi.fn()} />);
+    return await screen.findByLabelText("Date taken");
+  };
+
+  it("saves an approximate date once focus leaves the date fields", async () => {
+    echo();
+    const precision = await open();
+    fireEvent.change(precision, { target: { value: "year" } });
+    const year = screen.getByLabelText("Year");
+    fireEvent.change(year, { target: { value: "195" } });
+    expect(screen.getByText(/Complete the date to save it/)).toBeTruthy();
+    fireEvent.change(year, { target: { value: "1952" } });
+    fireEvent.blur(year, { relatedTarget: precision });
+    expect(patchProjectScan).not.toHaveBeenCalled();
+    fireEvent.blur(year);
+    await waitFor(() => expect(patchProjectScan).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(patchProjectScan).mock.calls[0][2].boxes?.[0]).toMatchObject({ date: "1952-01-01", date_precision: "year" });
+  });
+
+  it("still saves a date after a processing override was changed", async () => {
+    echo();
+    const precision = await open();
+    fireEvent.change(screen.getByLabelText("Deskew"), { target: { value: "on" } });
+    await waitFor(() => expect(patchProjectScan).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByText("Saving…")).toBeNull());
+    fireEvent.change(precision, { target: { value: "circa" } });
+    const year = screen.getByLabelText("Year");
+    fireEvent.change(year, { target: { value: "1960" } });
+    fireEvent.blur(year);
+    await waitFor(() => expect(patchProjectScan).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(patchProjectScan).mock.calls[1][2].boxes?.[0]).toMatchObject({ date: "1960-01-01", restoration: { auto_deskew: true } });
+  });
+});

@@ -58,6 +58,8 @@ from .metadata import (
     insert_xmp,
     metadata_defaults,
     normalize_metadata_patch,
+    normalize_photo_date,
+    photo_metadata,
 )
 from .pdf_handler import get_pdf_page_count
 from .rotator import auto_rotate
@@ -722,7 +724,7 @@ class ProjectStore:
         box = next((b for b in scan["boxes"] if b["id"] == box_id), None)
         if box is None:
             raise HTTPException(status_code=404, detail="Photo box not found")
-        metadata = {**scan.get("metadata", {}), **({"caption": box["caption"]} if box.get("caption") else {})}
+        metadata = photo_metadata(scan.get("metadata") or {}, box)
         return _encode_image(self._render_crop(pid, scan, box, data["settings"]),
                              "png" if fmt == "png" else "jpg", data["settings"]["quality"], metadata, include_gps)
 
@@ -1054,16 +1056,14 @@ class ProjectStore:
                 source_image = self._source_image(pid, scan)
                 stem = _sanitize_stem(scan["original_name"])
                 metadata = scan.get("metadata") or metadata_defaults()
-                folder = _metadata_folder(metadata) if organize_folders else ""
 
                 for photo_index, box in enumerate(scan["boxes"], 1):
                     if cancelled():
                         raise JobCancelled
                     crop_pil = self._render_crop(pid, scan, box, data["settings"], source_image)
 
-                    crop_metadata = dict(metadata)
-                    if box.get("caption"):
-                        crop_metadata["caption"] = box["caption"]
+                    crop_metadata = photo_metadata(metadata, box)
+                    folder = _metadata_folder(crop_metadata) if organize_folders else ""
                     payload = _encode_image(
                         crop_pil, ext, out_quality, crop_metadata, include_gps
                     )
@@ -1186,6 +1186,10 @@ def _normalize_box(box: dict) -> dict:
             raise HTTPException(status_code=400, detail=f"Box {field} is too long")
         if value:
             normalized[field] = value
+    try:
+        normalized.update(normalize_photo_date(box))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Box {exc}") from exc
     return normalized
 
 

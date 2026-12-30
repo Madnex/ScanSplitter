@@ -4,7 +4,13 @@ import piexif
 import pytest
 from PIL import Image
 
-from scansplitter.metadata import insert_xmp, metadata_defaults, normalize_metadata_patch
+from scansplitter.metadata import (
+    insert_xmp,
+    metadata_defaults,
+    normalize_metadata_patch,
+    normalize_photo_date,
+    photo_metadata,
+)
 
 
 def test_normalizes_partial_metadata_and_people():
@@ -61,3 +67,25 @@ def test_jpeg_xmp_follows_exif_and_oversize_is_omitted():
     result = insert_xmp(original, b"<xmp>metadata</xmp>")
     assert result.index(b"Exif\x00\x00") < result.index(b"http://ns.adobe.com/xap/1.0/")
     assert insert_xmp(original, b"x" * 70_000) == original
+
+
+def test_photo_date_replaces_all_scan_date_fields():
+    scan = {**metadata_defaults(), "date": "1980-01-01", "date_precision": "circa",
+            "date_label": "circa 1980", "caption": "Page", "album": "Family"}
+    own = photo_metadata(scan, {"date": "1952-06-14", "date_precision": "day"})
+    assert (own["date"], own["date_precision"], own["date_label"]) == ("1952-06-14", "day", None)
+    assert (own["caption"], own["album"]) == ("Page", "Family")
+    worded = photo_metadata(scan, {"date_label": "before the war"})
+    assert (worded["date"], worded["date_precision"], worded["date_label"]) == (None, None, "before the war")
+    assert photo_metadata(scan, {}) == scan
+    assert scan["date"] == "1980-01-01"
+
+
+def test_normalize_photo_date_keeps_only_set_fields():
+    assert normalize_photo_date({"x": 1, "date": "1952-01-01", "date_precision": "year", "date_label": " "}) == {
+        "date": "1952-01-01", "date_precision": "year",
+    }
+    assert normalize_photo_date({"date": "", "date_precision": "year"}) == {}
+    for bad in ({"date": "1952"}, {"date": 1952}, {"date": "1952-01-01", "date_precision": "decade"}):
+        with pytest.raises(ValueError):
+            normalize_photo_date(bad)

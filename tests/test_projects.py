@@ -1022,3 +1022,60 @@ def test_unknown_project_returns_404():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+def test_per_photo_dates_override_the_scan_date(monkeypatch):
+    _install_confidence(monkeypatch, lambda *a, **k: [])
+    pid = _create_project()["id"]
+    sid = client.post(
+        f"/api/projects/{pid}/scans?detect=false",
+        files=[("files", ("page.png", _photo_png(), "image/png"))],
+    ).json()["scans"][0]["id"]
+    url = f"/api/projects/{pid}/scans/{sid}"
+    base = {"y": 300, "width": 200, "height": 150, "angle": 0}
+    boxes = [
+        {**base, "id": "b1", "x": 200},
+        {**base, "id": "b2", "x": 500, "date": "1952-06-01", "date_precision": "season"},
+    ]
+    client.patch(f"{url}/metadata", json={"date": "1980-01-01", "date_precision": "circa", "date_label": "circa 1980"})
+    assert client.patch(url, json={"boxes": [boxes[0]], "status": "approved"}).status_code == 200
+    client.patch(url, json={"boxes": boxes, "status": "approved"})
+    # Changing only a date is descriptive, so the approval stays.
+    boxes[1]["date"] = "1953-06-01"
+    updated = client.patch(url, json={"boxes": boxes}).json()
+    assert updated["status"] == "approved"
+    assert updated["boxes"][1]["date"] == "1953-06-01"
+    assert "date" not in updated["boxes"][0]
+
+    started = client.post(f"/api/projects/{pid}/export", json={
+        "format": "jpeg", "organize_folders": True, "manifest_format": "json", "master_format": "png",
+    })
+    job = _wait_for_job(started.json()["job_id"])
+    archive = zipfile.ZipFile(io.BytesIO(client.get(job["result"]["download_url"]).content))
+    assert {"1980/page_1.jpg", "1953/page_2.jpg", "masters/1953/page_2.png"} <= set(archive.namelist())
+
+    def taken(payload):
+        return piexif.load(payload)["Exif"][piexif.ExifIFD.DateTimeOriginal]
+
+    assert taken(archive.read("1980/page_1.jpg")) == b"1980:01:01 00:00:00"
+    assert taken(archive.read("1953/page_2.jpg")) == b"1953:06:01 00:00:00"
+    assert b"circa 1980" not in archive.read("1953/page_2.jpg")
+    records = {r["box_id"]: r["metadata"] for r in json.loads(archive.read("digitization-manifest.json"))}
+    assert records["b2"]["date_precision"] == "season"
+    assert records["b2"]["date_label"] is None
+
+    single = client.get(f"{url}/photos/b2/download?format=jpeg&include_gps=false")
+    assert taken(single.content) == b"1953:06:01 00:00:00"
+
+
+@pytest.mark.parametrize("fields", [{"date": "June 1952"}, {"date": "1952-02-30"}, {"date": 1952},
+                                    {"date": "1952-01-01", "date_precision": "decade"}])
+def test_invalid_per_photo_date_is_rejected(monkeypatch, fields):
+    _install_confidence(monkeypatch, lambda *a, **k: [])
+    pid = _create_project()["id"]
+    sid = client.post(
+        f"/api/projects/{pid}/scans?detect=false",
+        files=[("files", ("page.png", _photo_png(), "image/png"))],
+    ).json()["scans"][0]["id"]
+    box = {"id": "b1", "x": 400, "y": 300, "width": 200, "height": 150, "angle": 0, **fields}
+    assert client.patch(f"/api/projects/{pid}/scans/{sid}", json={"boxes": [box]}).status_code == 400
