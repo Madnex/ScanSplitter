@@ -41,3 +41,24 @@ def test_recovery_requires_positive_context_and_strong_crop():
 def test_empty_and_dense_pages_bypass_recovery():
     for boxes in ([], [[20, 30, 10, 10, 0]] * 11):
         assert crops.adjust(None, None, None, None, None, boxes) is boxes
+
+
+def test_semantic_islands_need_contrast_and_clearance():
+    image = np.full((800, 800, 3), 200, np.uint8)
+    heat = np.full((80, 80), -2.0, np.float32)
+    heat[30:36, 20:24] = 3
+    assert crops.semantic(image, heat, []) == []
+    image[300:360, 200:240] = 30
+    found = crops.semantic(image, heat, [])
+    assert len(found) == 1
+    assert found[0] == pytest.approx([220, 330, 47.5, 67.5, 0])
+    assert crops.semantic(image, heat, found) == []
+
+
+def test_semantic_search_excludes_padding_and_larger_prints():
+    image = np.full((600, 800, 3), 200, np.uint8)
+    image[200:400, 300:500] = 20
+    heat = np.full((80, 80), -2.0, np.float32)
+    heat[20:40, 30:50] = 3
+    heat[65:72, 40:47] = 3
+    assert crops.semantic(image, heat, []) == []

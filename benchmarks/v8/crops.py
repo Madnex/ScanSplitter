@@ -45,7 +45,7 @@ def proposals(image, boxes):
     # paper color on a coarse grid so small foreground objects disappear.
     small = cv2.resize(blur, (48, 48), interpolation=cv2.INTER_AREA)
     paper = cv2.resize(cv2.medianBlur(small, 11), (w, h))
-    foreground = (cv2.absdiff(blur, paper).max(2) > 32).astype("uint8")
+    foreground = cv2.bitwise_not(cv2.inRange(cv2.absdiff(blur, paper), (0, 0, 0), (32, 32, 32)))
     solid = cv2.morphologyEx(foreground, cv2.MORPH_CLOSE, np.ones((7, 7), "uint8"))
     more, _ = cv2.findContours(solid, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     found = []
@@ -66,6 +66,53 @@ def proposals(image, boxes):
         if all(overlap(b, v) < 0.4 for v in result):
             result.append(b)
     return result[:16]
+
+
+def distinct(image, b, step):
+    """Compare the core with the paper one feature cell outside the candidate."""
+    x, y, bw, bh, _ = b
+    im = image[
+        max(0, round(y - bh / 2 - step)) : round(y + bh / 2 + step),
+        max(0, round(x - bw / 2 - step)) : round(x + bw / 2 + step),
+    ]
+    rim = np.concatenate(
+        [edge.reshape(-1, 3) for edge in (im[:4], im[-4:], im[:, :4], im[:, -4:])]
+    ).astype("f")
+    bg = np.median(rim, axis=0)
+    noise = np.median(abs(rim - bg).max(1))
+    core = image[round(y - bh / 3) : round(y + bh / 3), round(x - bw / 3) : round(x + bw / 3)]
+    return core.size > 0 and noise < 25 and np.median(abs(core - bg).max(2)) > 50
+
+
+def semantic(image, heat, occupied):
+    """Find photo-like islands missed by the inset mask and closed contours."""
+    from benchmarks.v8.page_evidence import overlap
+
+    h, w = image.shape[:2]
+    step = max(h, w) / len(heat)
+    mask = (heat > 1).astype("uint8")
+    mask[round(h / step) :] = 0
+    mask[:, round(w / step) :] = 0
+    _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+    out = []
+    for x, y, bw, bh, n in stats[1:]:
+        if n < 5 or min(bw, bh) < 2 or min(bw, bh) < 0.32 * max(bw, bh) or n < 0.4 * bw * bh:
+            continue
+        if min(x, y) < 1 or (x + bw) * step >= w or (y + bh) * step >= h:
+            continue
+        b = [(x + bw / 2) * step, (y + bh / 2) * step, bw * step, bh * step, 0.0]
+        if b[2] * b[3] < 0.001 * w * h or not distinct(image, b, step):
+            continue
+        # Include the partial cells around a small high-confidence core.
+        b[2] += step * 0.75
+        b[3] += step * 0.75
+        if b[2] * b[3] > 0.02 * w * h:
+            continue
+        if all(overlap(b, v) <= 0.08 for v in occupied + out):
+            out.append(b)
+        if len(out) == 8:
+            break
+    return out
 
 
 def isolated(image, b):
@@ -102,15 +149,18 @@ def select(boxes, extra, zoom, context):
 
 
 def adjust(net, weights, page_weights, features, image, boxes, device="cpu"):
-    from benchmarks.v8.verifier import pool
+    from benchmarks.v8.verifier import cells
 
     if not 1 <= len(boxes) <= 10:
         return boxes
     extra = proposals(image, boxes)
+    # A linear verifier commutes with average pooling. Score each cell once.
+    heat = np.einsum("c,chw->hw", page_weights[:-1], features, dtype=np.float32) + page_weights[-1]
+    extra += semantic(image, heat, boxes + extra)
     context = []
     for b in boxes + extra:
-        row = pool(features, b, image.shape[1::-1])
-        context.append(row @ page_weights[:-1] + page_weights[-1] if row is not None else None)
+        mask = cells(b, image.shape[1::-1])
+        context.append(heat[mask].mean() if mask.sum() >= 4 else None)
     return classify(net, weights, image, boxes, extra, context, device)
 
 
